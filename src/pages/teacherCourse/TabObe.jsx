@@ -1774,7 +1774,24 @@ const saveSetup = async () => {
     return notices;
   };
 
+  const obePlanCoverage = (() => {
+    const types = new Set(markBlueprints.map((row) => String(row.assessmentType || "").toLowerCase()));
+    const directMarks = (type) => markBlueprints.filter((row) => String(row.assessmentType || "").toLowerCase() === type)
+      .reduce((sum, row) => sum + Number(row.totalMarks || 0), 0);
+    if (isLabCourse) {
+      const clpMarks = (labClpData?.items || []).reduce((sum, item) => sum + Number(item.marks || 0), 0);
+      return round2((labClpData ? 5 : 0) + clpMarks + directMarks("mid") + directMarks("final"));
+    }
+    return round2(
+      (types.has("ct") ? normalizeObeCtPolicy(course).totalWeight : 0) +
+      (types.has("assignment") ? getObeAssignmentPolicy(course).totalWeight : 0) +
+      directMarks("mid") + directMarks("final") + Math.min(5, directMarks("attendance"))
+    );
+  })();
+
   const getObeRowCompletionNotice = (studentId) => {
+    // Filling the only existing blueprint does not mean completing the course.
+    if (obePlanCoverage < 100 - 1e-9) return null;
     const allItems = (markBlueprints || []).flatMap((blueprint) =>
       (blueprint.items || []).map((item) => ({ blueprint, item }))
     );

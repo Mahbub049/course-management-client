@@ -1,3 +1,4 @@
+import ZipArchiveViewer from "../../components/ZipArchiveViewer";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Swal from "sweetalert2";
 import {
@@ -205,6 +206,7 @@ function getPreviewType(file = {}) {
   const extension = getFileExtension(file.originalFileName);
   const mimeType = String(file.mimeType || "").toLowerCase();
 
+  if (extension === "zip" || mimeType.includes("application/zip")) return "zip";
   if (extension === "pdf" || mimeType === "application/pdf") return "pdf";
   if (OFFICE_PREVIEW_EXTENSIONS.has(extension)) return "office";
   if (IMAGE_PREVIEW_EXTENSIONS.has(extension) || mimeType.startsWith("image/")) {
@@ -2811,6 +2813,8 @@ function FilePreviewModal({ file, text, loading, error, onClose }) {
               )}
             </div>
           ) : null}
+
+          {previewType === "zip" ? <ZipArchiveViewer url={fileUrl} archiveName={file?.originalFileName || "ZIP"} /> : null}
 
           {previewType === "unsupported" ? (
             <PreviewUnavailable message="This file type cannot be previewed safely inside the portal. Open it in a compatible application or download it." />

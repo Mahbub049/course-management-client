@@ -1567,7 +1567,7 @@ export function getSelectedCandidate(state, suggestion, band) {
   const override = (state?.config?.selections || []).find((row) => row.scopeKey === suggestion.scopeKey && row.band === band);
   const candidates = suggestion?.bands?.[band] || [];
   if (override) {
-    const found = candidates.find((candidate) => String(candidate.studentId) === String(override.studentId));
+    const found = [...candidates, ...(suggestion?.allCandidates || [])].find((candidate) => String(candidate.studentId) === String(override.studentId));
     if (found) return found;
   }
   return candidates[0] || null;

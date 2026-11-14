@@ -2305,6 +2305,8 @@ export default function TabMarks({ courseId, course }) {
     );
   }, [sortedAssessments]);
 
+  const showMainColumn = courseType === "lab" || ctAssessments.length > 0;
+
   const nonCtAssessments = useMemo(() => {
     if (courseType === "lab") {
       return sortedAssessments.filter((a) => {
@@ -4876,7 +4878,7 @@ export default function TabMarks({ courseId, course }) {
                     {(courseType === "lab" ? labRegularAssessments : ctAssessments).map((a) => (
                       <col key={`main-${a._id}`} style={{ width: "150px" }} />
                     ))}
-                    <col style={{ width: "150px" }} />
+                    {showMainColumn && <col style={{ width: "150px" }} />}
                     {nonCtDisplayColumns.map((col) => (
                       <col
                         key={`extra-${col.key}`}
@@ -4928,7 +4930,7 @@ export default function TabMarks({ courseId, course }) {
                         )
                       )}
 
-                      <th className="sticky top-0 z-20 w-[150px] min-w-[150px] bg-slate-50 dark:bg-slate-800 px-4 py-4 text-center text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                      {showMainColumn && <th className="sticky top-0 z-20 w-[150px] min-w-[150px] bg-slate-50 dark:bg-slate-800 px-4 py-4 text-center text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
                         <div className="space-y-2">
                           <div className="text-sm font-semibold normal-case text-slate-800 dark:text-slate-100">
                             {getMainColumnLabel(courseType)}
@@ -4940,7 +4942,7 @@ export default function TabMarks({ courseId, course }) {
                             Auto calculated
                           </div>
                         </div>
-                      </th>
+                      </th>}
 
                       {nonCtDisplayColumns.map((col) => {
                         if (
@@ -5100,7 +5102,7 @@ export default function TabMarks({ courseId, course }) {
                             }
                           )}
 
-                          <td className="w-[150px] min-w-[150px] px-4 py-3 text-center">
+                          {showMainColumn && <td className="w-[150px] min-w-[150px] px-4 py-3 text-center">
                             <div
                               title={
                                 courseType === "lab"
@@ -5113,7 +5115,7 @@ export default function TabMarks({ courseId, course }) {
                                 ? getLabMain(assessments, row)
                                 : roundPolicyTotal(computeCtScore(course, assessments, row))}
                             </div>
-                          </td>
+                          </td>}
 
                           {nonCtDisplayColumns.map((col) => {
                             if (col.type === "hybrid_mid_total") {
@@ -5157,7 +5159,7 @@ export default function TabMarks({ courseId, course }) {
                             const assessmentIndex = nonCtAssessments.findIndex(
                               (item) => String(item._id) === String(a._id)
                             );
-                            const actualColIndex = firstPartCount + assessmentIndex + 1;
+                            const actualColIndex = firstPartCount + assessmentIndex + (showMainColumn ? 1 : 0);
                             const cell = row[a._id];
 
                             if (a?.structureType === "lab_final") {

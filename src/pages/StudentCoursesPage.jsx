@@ -234,7 +234,7 @@ function StudentCoursesPage() {
                       <div className="text-right text-xs text-slate-600 dark:text-slate-400">
                         Grade
                         <div className="mt-1 text-lg font-extrabold text-emerald-700 dark:text-emerald-400">
-                          {c.summary?.grade || "—"}
+                          {c.summary?.gradeVisible ? c.summary.grade : "Not released"}
                         </div>
                       </div>
                     </div>

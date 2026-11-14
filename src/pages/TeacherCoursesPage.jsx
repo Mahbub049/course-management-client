@@ -633,10 +633,10 @@ export default function TeacherCoursesPage() {
                       Title
                     </th>
                     <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide whitespace-nowrap text-slate-600 dark:text-slate-400">
-                      Section
+                      Intake
                     </th>
                     <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide whitespace-nowrap text-slate-600 dark:text-slate-400">
-                      Intake
+                      Section
                     </th>
                     <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide whitespace-nowrap text-slate-600 dark:text-slate-400">
                       Semester
@@ -1085,16 +1085,16 @@ function DesktopCourseRow({
             </span>
           </div>
           <div className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">
-            {course.semester || "-"} • {course.year || "-"} • Section {course.section || "-"} • Intake {course.intake || "-"}
+            {course.semester || "-"} • {course.year || "-"} • Intake {course.intake || "-"} • Section {course.section || "-"}
           </div>
         </button>
       </td>
 
       <td className="whitespace-nowrap px-4 py-4 text-slate-600 dark:text-slate-300">
-        {course.section || "-"}
+        {course.intake || "-"}
       </td>
       <td className="whitespace-nowrap px-4 py-4 text-slate-600 dark:text-slate-300">
-        {course.intake || "-"}
+        {course.section || "-"}
       </td>
       <td className="whitespace-nowrap px-4 py-4 text-slate-600 dark:text-slate-300">
         {course.semester || "-"}
@@ -1210,8 +1210,8 @@ function MobileCourseCard({
       </div>
 
       <div className="mt-4 grid grid-cols-2 gap-3 rounded-2xl bg-slate-50 p-3 text-center dark:bg-slate-950/80">
-        <InfoTile label="Section" value={course.section || "-"} />
         <InfoTile label="Intake" value={course.intake || "-"} />
+        <InfoTile label="Section" value={course.section || "-"} />
         <InfoTile label="Semester" value={course.semester || "-"} />
         <InfoTile label="Year" value={course.year || "-"} />
       </div>

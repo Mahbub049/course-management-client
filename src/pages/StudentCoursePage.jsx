@@ -434,7 +434,7 @@ export default function StudentCoursePage() {
     totalTone,
   } = useMemo(() => {
     const total = summary?.currentTotal ?? summary?.totalObtained ?? baseTotal ?? 0;
-    const grade = summary?.grade ?? baseGrade ?? "-";
+    const grade = summary?.gradeVisible ? (summary?.grade || "-") : "Not released";
     const ctMain = safeNum(summary?.ctMain, 0);
     const labMain = safeNum(summary?.labMain, 0);
 
@@ -1017,10 +1017,10 @@ export default function StudentCoursePage() {
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <ResultMiniCard
                   label="Grade"
-                  value={displayGrade || "-"}
+                  value={displayGrade || "Not released"}
                   valueClassName={[
-                    "text-3xl sm:text-4xl",
-                    statusColor || "text-slate-900 dark:text-white",
+                    displayGrade === "Not released" ? "text-sm sm:text-base" : "text-3xl sm:text-4xl",
+                    displayGrade === "Not released" ? "text-slate-500 dark:text-slate-400" : (statusColor || "text-slate-900 dark:text-white"),
                   ].join(" ")}
                 />
 
@@ -1040,7 +1040,7 @@ export default function StudentCoursePage() {
                   ].join(" ")}
                 />
 
-                <ResultMiniCard
+                {(courseType === "lab" || ctAssessments.length > 0) && <ResultMiniCard
                   label={courseType === "lab" ? "Lab Main" : "CT Main"}
                   value={
                     courseType === "lab"
@@ -1048,7 +1048,7 @@ export default function StudentCoursePage() {
                       : `${displayCtMain}/${getMainComponentFullMarks(course, courseType)}`
                   }
                   valueClassName="text-xl text-slate-900 dark:text-white sm:text-2xl"
-                />
+                />}
 
                 <ResultMiniCard
                   label="Attendance"
@@ -1113,7 +1113,7 @@ export default function StudentCoursePage() {
                   </tr>
                 ) : (
                   <>
-                    <tr className="bg-violet-50/40 dark:bg-violet-500/5">
+                    {(courseType === "lab" || ctAssessments.length > 0) && <tr className="bg-violet-50/40 dark:bg-violet-500/5">
                       <td className="px-6 py-5">
                         <div className="font-semibold text-slate-900 dark:text-white">
                           {getMainComponentLabel(courseType)}
@@ -1144,7 +1144,7 @@ export default function StudentCoursePage() {
                           Auto calculated
                         </span>
                       </td>
-                    </tr>
+                    </tr>}
 
                     {courseType !== "lab" && ctAssessments.length > 0 && (
                       <tr className="border-t border-violet-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-900/50">
@@ -1497,7 +1497,7 @@ export default function StudentCoursePage() {
                     );
                   })}
 
-                <div className="rounded-2xl border border-violet-200 bg-violet-50/60 p-4 shadow-sm dark:border-violet-500/20 dark:bg-violet-500/10">
+                {(courseType === "lab" || ctAssessments.length > 0) && <div className="rounded-2xl border border-violet-200 bg-violet-50/60 p-4 shadow-sm dark:border-violet-500/20 dark:bg-violet-500/10">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="font-semibold text-slate-900 dark:text-white">
@@ -1564,7 +1564,7 @@ export default function StudentCoursePage() {
                       })}
                     </div>
                   ) : null}
-                </div>
+                </div>}
 
                 {courseType === "hybrid" &&
                   hybridExamTotals.map((group) => (

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Swal from "sweetalert2";
 import { saveAs } from "file-saver";
+import ZipArchiveViewer from "../../components/ZipArchiveViewer";
 
 import {
   convertCourseFileOfficeToPdf,
@@ -194,6 +195,47 @@ export default function TabCourseFile({ courseId, course }) {
   const genericInputRef = useRef(null);
   const [pendingUpload, setPendingUpload] = useState(null);
   const [answerRecordEditor, setAnswerRecordEditor] = useState(null);
+  const [viewDocument, setViewDocument] = useState(null);
+  const [viewLoading, setViewLoading] = useState(false);
+  const [viewError, setViewError] = useState("");
+  const viewUrlRef = useRef([]);
+  useEffect(() => () => { viewUrlRef.current.forEach((url) => URL.revokeObjectURL(url)); }, []);
+
+  const closeDocumentView = () => {
+    viewUrlRef.current.forEach((url) => URL.revokeObjectURL(url));
+    viewUrlRef.current = [];
+    setViewDocument(null);
+    setViewError("");
+  };
+  const handleViewDoc = async (doc) => {
+    closeDocumentView();
+    const originalName = doc.originalFileName || "Uploaded document";
+    setViewDocument({ name: originalName, url: "" });
+    setViewLoading(true);
+    try {
+      const originalBlob = await downloadCourseFileDocumentBlob(courseId, doc.id || doc._id);
+      const originalUrl = URL.createObjectURL(originalBlob);
+      viewUrlRef.current.push(originalUrl);
+      let previewName = originalName;
+      let previewBlob = originalBlob;
+      let previewUrl = originalUrl;
+      if (/\.(?:doc|docx|xls|xlsx|xlsm|ppt|pptx)$/i.test(originalName)) {
+        try {
+          const officeFile = new File([originalBlob], originalName, { type: originalBlob.type || "application/octet-stream" });
+          previewBlob = await convertCourseFileOfficeToPdf(courseId, officeFile);
+          previewUrl = URL.createObjectURL(previewBlob);
+          viewUrlRef.current.push(previewUrl);
+          previewName = `${originalName}.pdf`;
+        } catch (conversionError) {
+          // Keep the original file downloadable when PDF conversion is unavailable.
+          console.warn("Office document preview unavailable:", conversionError);
+        }
+      }
+      setViewDocument({ name: previewName, originalName, url: previewUrl, downloadUrl: originalUrl, blob: previewBlob });
+    } catch (error) {
+      setViewError(error?.response?.data?.message || error.message || "Unable to view this document.");
+    } finally { setViewLoading(false); }
+  };
 
   const load = async () => {
     setLoading(true);
@@ -1036,6 +1078,10 @@ export default function TabCourseFile({ courseId, course }) {
         <LabMappingPanel state={state} mappings={labMappings} setMappings={setLabMappings} onSave={saveMappings} busy={busy} />
       )}
 
+      {viewDocument && (
+        <CourseFileViewModal file={viewDocument} loading={viewLoading} error={viewError} onClose={closeDocumentView} />
+      )}
+
       {setupReady && (
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
           <div className="flex flex-col gap-3 border-b border-slate-100 bg-slate-50/70 px-5 py-4 dark:border-slate-800 dark:bg-slate-800/35 sm:flex-row sm:items-center sm:justify-between">
@@ -1062,6 +1108,7 @@ export default function TabCourseFile({ courseId, course }) {
                 onSampleIncluded={handleSampleIncluded}
                 onDelete={handleDelete}
                 onDownload={handleDownloadDoc}
+                onView={handleViewDoc}
                 onExternalObeFiles={handleExternalObeUpload}
                 onCurrentObeDownload={handleDownloadCurrentObe}
                 onClpDownload={handleDownloadClp}
@@ -1202,7 +1249,7 @@ function MappingGroup({ title, subtitle, field, ids, assessments, onToggle }) {
   );
 }
 
-function ChecklistItem({ index, item, state, completion, busy, startUpload, sampleSuggestions, onCandidateChange, onSampleFile, onUseSubmission, onSampleIncluded, onDelete, onDownload, onExternalObeFiles, onCurrentObeDownload, onClpDownload, onAutoAttendanceDownload, onToggleAutoAttendance, isLab }) {
+function ChecklistItem({ index, item, state, completion, busy, startUpload, sampleSuggestions, onCandidateChange, onSampleFile, onUseSubmission, onSampleIncluded, onDelete, onDownload, onView, onExternalObeFiles, onCurrentObeDownload, onClpDownload, onAutoAttendanceDownload, onToggleAutoAttendance, isLab }) {
   let docs = (state.documents || []).filter((doc) => doc.itemKey === item.key || (item.key === "course_evaluation" && doc.itemKey === "obe_gradesheet"));
   if (["mid", "final", "lab_exam"].includes(item.key)) docs = [];
   if (item.key === "class_test") docs = docs.filter((doc) => !doc.band);
@@ -1237,7 +1284,7 @@ function ChecklistItem({ index, item, state, completion, busy, startUpload, samp
           <div className="flex flex-wrap gap-2"><button disabled={busy} onClick={() => startUpload(item.key, { sectioned: true, multiple: false })} className={primaryButton}>Upload Single</button><button disabled={busy} onClick={() => startUpload(item.key, { sectioned: true, multiple: true })} className={secondaryButton}>Bulk Upload & Auto Match</button></div>
         )}
         {item.key === "questions" && !isLab && (
-          <ExamQuestionsActions state={state} busy={busy} startUpload={startUpload} />
+          <ExamQuestionsActions state={state} busy={busy} startUpload={startUpload} onView={onView} />
         )}
         {item.key === "course_evaluation" && (
           <CourseEvaluationActions state={state} busy={busy} onCurrentDownload={onCurrentObeDownload} onExternalFiles={onExternalObeFiles} />
@@ -1254,7 +1301,7 @@ function ChecklistItem({ index, item, state, completion, busy, startUpload, samp
           </div>
         )}
         {item.key === "assignment" && !isLab && (
-          <AssignmentRubricsActions state={state} busy={busy} startUpload={startUpload} />
+          <AssignmentRubricsActions state={state} busy={busy} startUpload={startUpload} onView={onView} />
         )}
         {item.key === "class_test" && sampleSuggestions?.length > 0 && (
           <div className="mb-4 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
@@ -1294,7 +1341,7 @@ function ChecklistItem({ index, item, state, completion, busy, startUpload, samp
           <SampleSuggestions state={state} itemKey={item.key} suggestions={sampleSuggestions} busy={busy} onCandidateChange={onCandidateChange} onSampleFile={onSampleFile} onUseSubmission={onUseSubmission} onSampleIncluded={onSampleIncluded} />
         )}
 
-        <DocumentList docs={docs} onDownload={onDownload} onDelete={onDelete} />
+        <DocumentList docs={docs} onDownload={onDownload} onView={onView} onDelete={onDelete} />
       </div>
     </details>
   );
@@ -1364,7 +1411,7 @@ function AttendanceActions({ state, busy, startUpload, onAutoDownload, onToggleA
   );
 }
 
-function AssignmentRubricsActions({ state, busy, startUpload }) {
+function AssignmentRubricsActions({ state, busy, startUpload, onView }) {
   const ownerSection = String(state?.course?.section || "");
   const rubricDoc = (state?.documents || []).find((doc) =>
     doc.itemKey === "assignment" && (doc.scopeKey === "assignment:rubrics" || /rubric/i.test(String(doc.label || doc.originalFileName || "")))
@@ -1380,13 +1427,14 @@ function AssignmentRubricsActions({ state, busy, startUpload }) {
           <p className="mt-1 text-sm leading-6 text-slate-500 dark:text-slate-400">Upload the assignment rubric separately. Handwritten or physical assignment samples are confirmed below.</p>
           {rubricDoc && <p className="mt-1 truncate text-xs font-semibold text-emerald-600 dark:text-emerald-300">{rubricDoc.originalFileName}</p>}
         </div>
-        <button type="button" disabled={busy} onClick={() => startUpload("assignment", { multiple: false, section: ownerSection, scopeKey: "assignment:rubrics", label: "Assignment Rubrics", replaceScopeKey: true, accept: ".doc,.docx,.pdf,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" })} className={rubricDoc ? secondaryButton : primaryButton}>{rubricDoc ? "Replace Rubrics" : "Upload Rubrics"}</button>
+        <div className="flex gap-2">{rubricDoc && <button type="button" disabled={busy} onClick={() => onView(rubricDoc)} className={secondaryButton}>View</button>}
+        <button type="button" disabled={busy} onClick={() => startUpload("assignment", { multiple: false, section: ownerSection, scopeKey: "assignment:rubrics", label: "Assignment Rubrics", replaceScopeKey: true, accept: ".doc,.docx,.pdf,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" })} className={rubricDoc ? secondaryButton : primaryButton}>{rubricDoc ? "Replace Rubrics" : "Upload Rubrics"}</button></div>
       </div>
     </div>
   );
 }
 
-function ExamQuestionsActions({ state, busy, startUpload }) {
+function ExamQuestionsActions({ state, busy, startUpload, onView }) {
   const ownerSection = String(state?.course?.section || "");
   const docs = (state?.documents || []).filter((doc) => doc.itemKey === "questions");
   const cards = [
@@ -1431,11 +1479,13 @@ function ExamQuestionsActions({ state, busy, startUpload }) {
               <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 dark:border-slate-700 dark:bg-slate-800/35">
                 <div className="text-[11px] font-extrabold uppercase tracking-[0.1em] text-slate-500">Question Paper</div>
                 <div className={`mt-1.5 truncate text-xs font-semibold ${questionDoc ? "text-emerald-600 dark:text-emerald-300" : "text-slate-400"}`}>{questionDoc?.originalFileName || "Not uploaded"}</div>
+                {questionDoc && <button type="button" disabled={busy} onClick={() => onView(questionDoc)} className={`${secondaryButton} mt-2 w-full`}>View Question</button>}
                 <button type="button" disabled={busy} onClick={() => upload(card.key, "paper", `${card.title} - Question Paper`)} className={`${questionDoc ? secondaryButton : primaryButton} mt-3 w-full`}>{questionDoc ? "Replace Question" : "Upload Question"}</button>
               </div>
               <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 dark:border-slate-700 dark:bg-slate-800/35">
                 <div className="text-[11px] font-extrabold uppercase tracking-[0.1em] text-slate-500">Answer Schema with Rubrics</div>
                 <div className={`mt-1.5 truncate text-xs font-semibold ${rubricDoc ? "text-emerald-600 dark:text-emerald-300" : "text-slate-400"}`}>{rubricDoc?.originalFileName || "Not uploaded"}</div>
+                {rubricDoc && <button type="button" disabled={busy} onClick={() => onView(rubricDoc)} className={`${secondaryButton} mt-2 w-full`}>View Rubrics</button>}
                 <button type="button" disabled={busy} onClick={() => upload(card.key, "rubrics", `${card.title} - Answer Schema with Rubrics`)} className={`${rubricDoc ? secondaryButton : primaryButton} mt-3 w-full`}>{rubricDoc ? "Replace Rubrics" : "Upload Rubrics"}</button>
               </div>
             </div>
@@ -1495,6 +1545,8 @@ function CourseEvaluationActions({ state, busy, onCurrentDownload, onExternalFil
 }
 
 function SampleSuggestions({ state, itemKey, suggestions, busy, onCandidateChange, onSampleFile, onUseSubmission, onSampleIncluded }) {
+  const [manual, setManual] = useState(null);
+  const [manualQuery, setManualQuery] = useState("");
   if (!suggestions?.length) return <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-4 text-sm font-medium text-amber-700 dark:border-amber-900 dark:bg-amber-950/20 dark:text-amber-300">No matching assessment was found in this section's Marks or OBE records. Check the assessment setup first.</div>;
   const answerScriptOnly = ["class_test", "mid", "final", "lab_exam"].includes(itemKey);
   const assignmentSamples = itemKey === "assignment";
@@ -1523,10 +1575,15 @@ function SampleSuggestions({ state, itemKey, suggestions, busy, onCandidateChang
                     <div className="text-sm font-extrabold text-slate-800 dark:text-slate-100">{BAND_LABEL[band]}</div>
                     <span className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Sample</span>
                   </div>
-                  {candidates.length ? (
+                  {(candidates.length || suggestion.allCandidates?.length) ? (
                     <>
-                      <select value={selected?.studentId || ""} onChange={(e) => onCandidateChange(suggestion, band, e.target.value)} className="mt-3 w-full cursor-pointer rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 shadow-sm outline-none transition hover:border-indigo-300 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:border-indigo-600">
+                      <select value={selected?.studentId || ""} onChange={(e) => {
+                        if (e.target.value === "__manual__") { setManual({ suggestion, band }); setManualQuery(""); }
+                        else onCandidateChange(suggestion, band, e.target.value);
+                      }} className="mt-3 w-full cursor-pointer rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 shadow-sm outline-none transition hover:border-indigo-300 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:border-indigo-600">
+                        {selected && !candidates.some((candidate) => String(candidate.studentId) === String(selected.studentId)) && <option value={selected.studentId}>{selected.roll} · {selected.name} · {selected.scoreDisplay || selected.score} (manual)</option>}
                         {candidates.map((candidate) => <option key={candidate.studentId} value={candidate.studentId}>{candidate.roll} · {candidate.name} · {candidate.scoreDisplay || candidate.score}</option>)}
+                        <option value="__manual__">Choose manually… (search all students)</option>
                       </select>
                       {answerScriptOnly ? (
                         <label className="mt-3 flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
@@ -1565,11 +1622,33 @@ function SampleSuggestions({ state, itemKey, suggestions, busy, onCandidateChang
           </div>
         </div>
       ))}
+      {manual && (
+        <div role="dialog" aria-modal="true" aria-label="Choose student manually" className="fixed inset-0 z-[140] flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget) setManual(null); }}>
+          <div className="flex max-h-[80vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-200 p-4 dark:border-slate-700"><div className="text-sm font-bold text-slate-900 dark:text-white">Choose manually · {BAND_LABEL[manual.band]}</div><button type="button" onClick={() => setManual(null)} className={secondaryButton}>Close</button></div>
+            <div className="p-4"><input autoFocus type="search" value={manualQuery} onChange={(e) => setManualQuery(e.target.value)} placeholder="Search by roll, name or marks…" className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white" />
+            <p className="mt-2 text-xs text-slate-500">Students already selected for another sample category cannot be selected again.</p></div>
+            <div className="min-h-0 flex-1 overflow-auto px-4 pb-4">
+              {(manual.suggestion.allCandidates || []).filter((candidate) => {
+                const otherBands = ALL_BANDS.filter((band) => band !== manual.band);
+                const reservedIds = otherBands.map((band) => getSelectedCandidate(state, manual.suggestion, band)?.studentId).filter(Boolean);
+                return !reservedIds.some((id) => String(id) === String(candidate.studentId)) &&
+                  `${candidate.roll} ${candidate.name} ${candidate.scoreDisplay || candidate.score}`.toLowerCase().includes(manualQuery.trim().toLowerCase());
+              }).map((candidate) => (
+                <button type="button" key={candidate.studentId} disabled={busy} onClick={async () => { await onCandidateChange(manual.suggestion, manual.band, candidate.studentId); setManual(null); }} className="mb-2 flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200 px-3 py-3 text-left text-sm hover:border-indigo-300 hover:bg-indigo-50 dark:border-slate-700 dark:hover:bg-slate-800">
+                  <span className="min-w-0"><strong className="block text-slate-900 dark:text-white">{candidate.roll}</strong><span className="block truncate text-xs text-slate-500 dark:text-slate-400">{candidate.name}</span></span>
+                  <span className="shrink-0 rounded-lg bg-slate-100 px-2 py-1 font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-200">{candidate.scoreDisplay || candidate.score}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-function DocumentList({ docs, onDownload, onDelete }) {
+function DocumentList({ docs, onDownload, onView, onDelete }) {
   if (!docs?.length) return null;
   return (
     <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
@@ -1585,7 +1664,7 @@ function DocumentList({ docs, onDownload, onDelete }) {
               <td className="px-4 py-3.5"><div className="max-w-[420px] truncate font-bold text-slate-700 dark:text-slate-200">{doc.originalFileName}</div>{doc.label && <div className="mt-0.5 max-w-[420px] truncate text-xs text-slate-400">{doc.label}</div>}</td>
               <td className="px-4 py-3.5 font-semibold text-slate-600 dark:text-slate-300">{doc.section || "—"}</td>
               <td className="px-4 py-3.5 text-slate-600 dark:text-slate-300">{doc.band ? BAND_LABEL[doc.band] : "—"}{doc.studentRoll ? ` · ${doc.studentRoll}` : ""}</td>
-              <td className="px-4 py-3.5"><div className="flex justify-end gap-2"><button onClick={() => onDownload(doc)} className={secondaryButton}>Download</button>{!doc.linkedFromSibling && <button onClick={() => onDelete(doc)} className={dangerButton}>Remove</button>}</div></td>
+              <td className="px-4 py-3.5"><div className="flex justify-end gap-2"><button onClick={() => onView(doc)} className={secondaryButton}>View</button><button onClick={() => onDownload(doc)} className={secondaryButton}>Download</button>{!doc.linkedFromSibling && <button onClick={() => onDelete(doc)} className={dangerButton}>Remove</button>}</div></td>
             </tr>
           ))}</tbody>
         </table>
@@ -1634,3 +1713,24 @@ function SupplementaryCard({ courseId, title, rows, enabled, onToggle, signature
   );
 }
 
+
+function CourseFileViewModal({ file, loading, error, onClose }) {
+  const ext = String(file.name || "").split(".").pop().toLowerCase();
+  const [plainText, setPlainText] = useState("");
+  useEffect(() => {
+    let active = true;
+    if (file.url && ["txt", "md", "csv", "json", "js", "jsx", "ts", "tsx", "py", "java", "c", "cpp", "css", "html", "sql", "php", "xml", "log"].includes(ext)) {
+      file.blob.text().then((text) => { if (active) setPlainText(text.slice(0, 2 * 1024 * 1024)); }).catch(() => {});
+    }
+    return () => { active = false; };
+  }, [file.url, file.blob, ext]);
+  const mimeImage = ["jpg", "jpeg", "png", "gif", "webp", "svg"].includes(ext);
+  const mimeText = ["txt", "md", "csv", "json", "js", "jsx", "ts", "tsx", "py", "java", "c", "cpp", "css", "html", "sql", "php", "xml", "log"].includes(ext);
+  return <div role="dialog" aria-modal="true" className="fixed inset-0 z-[150] flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-sm sm:p-5" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="flex h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
+      <header className="flex items-center justify-between gap-4 border-b border-slate-700 bg-slate-950 px-4 py-3"><span className="min-w-0 truncate text-sm font-bold text-white">{file.originalName || file.name}</span><button onClick={onClose} className="rounded-lg border border-slate-600 px-3 py-2 text-xs font-bold text-slate-100">Close</button></header>
+      <div className="min-h-0 flex-1 overflow-auto">{loading ? <div className="p-8 text-center text-slate-300">Loading document…</div> : error ? <div className="p-8 text-center text-rose-300">{error}</div> : ext === "zip" ? <ZipArchiveViewer url={file.url} archiveName={file.name} /> : ext === "pdf" ? <iframe title={file.name} src={file.url} className="h-full w-full border-0 bg-white" /> : mimeImage ? <div className="flex h-full items-center justify-center p-6"><img src={file.url} alt={file.name} className="max-h-full max-w-full object-contain" /></div> : mimeText ? <pre className="whitespace-pre-wrap break-words p-5 font-mono text-xs leading-6 text-slate-100">{plainText}</pre> : <div className="p-8 text-center text-sm text-slate-300">This file format has no safe inline preview. Download to open in a compatible application.</div>}</div>
+      {file.url && <div className="flex justify-end border-t border-slate-700 px-4 py-3"><a href={file.downloadUrl || file.url} download={file.originalName || file.name} className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white">Download original</a></div>}
+    </div>
+  </div>;
+}

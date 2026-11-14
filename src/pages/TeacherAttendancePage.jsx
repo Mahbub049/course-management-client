@@ -462,13 +462,15 @@ export default function TeacherAttendancePage() {
   };
 
   const openCopyAttendance = () => {
-    const fallbackCourse = form.courseId || (courses[0]?._id || courses[0]?.id || "");
+    const copyCourses = mode === "archive" ? archivedCoursesForSemester : courses;
+    const fallbackCourse = form.courseId || (copyCourses[0]?._id || copyCourses[0]?.id || "");
+    const sourceIsLoaded = mode === "archive" && archiveSessionState === "existing";
     setCopyForm({
       courseId: fallbackCourse,
-      sourceDate: "",
-      sourcePeriod: "",
-      targetDate: form.date || "",
-      targetPeriod: 2,
+      sourceDate: sourceIsLoaded ? form.date : "",
+      sourcePeriod: sourceIsLoaded ? form.period : "",
+      targetDate: sourceIsLoaded ? "" : form.date || "",
+      targetPeriod: sourceIsLoaded ? Number(form.period) : 2,
       overwrite: true,
     });
     setCopyError("");
@@ -514,6 +516,31 @@ export default function TeacherAttendancePage() {
       setCopyError(err?.response?.data?.message || "Failed to copy attendance.");
     } finally {
       setCopyLoading(false);
+    }
+  };
+
+  const handleDeleteArchivedAttendance = async () => {
+    if (saving || archiveSessionState !== "existing" || !form.courseId || !form.date || !form.period) return;
+    const result = await Swal.fire({
+      icon: "warning",
+      title: "Delete Archived Attendance?",
+      text: `Permanently remove ${form.date} · Period ${form.period} from this archived course?`,
+      showCancelButton: true,
+      confirmButtonText: "Delete Attendance",
+      confirmButtonColor: "#dc2626",
+    });
+    if (!result.isConfirmed) return;
+    setSaving(true);
+    try {
+      await deleteAttendanceDay(form.courseId, form.date, Number(form.period));
+      resetSheet();
+      setArchiveSessionState(null);
+      setSessionRevision((revision) => revision + 1);
+      await Swal.fire({ icon: "success", title: "Archived Attendance Deleted", confirmButtonText: "OK" });
+    } catch (err) {
+      await Swal.fire({ icon: "error", title: "Delete Failed", text: err?.response?.data?.message || "Could not delete this archived session." });
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -783,7 +810,11 @@ export default function TeacherAttendancePage() {
 
             {mode === "archive" && (
               <div className="mb-4 rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-600 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-300">
-                Select the semester, archived course, date, and period. If attendance already exists, it will be loaded for correction. If that date/period was never taken or is missing, a new attendance session will be prepared and created. This does not restore the course.
+                <p>Select the semester, archived course, date and period to update or create a session. This does not restore the course.</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" onClick={openCopyAttendance} disabled={!form.courseId} className="inline-flex items-center gap-2 rounded-xl border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300"><CopyIcon /> Copy Archived Attendance</button>
+                  <button type="button" onClick={handleDeleteArchivedAttendance} disabled={saving || archiveSessionState !== "existing"} className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-300">Delete Loaded Session</button>
+                </div>
               </div>
             )}
 
@@ -1239,7 +1270,7 @@ export default function TeacherAttendancePage() {
                   className={commonInputClass}
                 >
                   <option value="">Select course</option>
-                  {courses.map((c, i) => {
+                  {(mode === "archive" ? archivedCoursesForSemester : courses).map((c, i) => {
                     const id = c._id || c.id;
                     return <option key={id || i} value={id}>{c.code} – {c.title} (Sec {c.section})</option>;
                   })}

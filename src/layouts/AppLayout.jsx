@@ -135,10 +135,15 @@ const [userName, setUserName] = useState(() => getAuthItem("marksPortalName") ||
   const showStudentBack =
     role === "student" && location.pathname !== "/student/dashboard";
 
-  const hideStudentSidebar =
-    role === "student" &&
-    (location.pathname.startsWith("/student/counselling") ||
-      location.pathname.startsWith("/academic-calendar"));
+  // The student dashboard has its own navigation; every other student page
+  // uses the same persistent sidebar, top bar and mobile menu.
+  const isStudentDashboard = role === "student" && location.pathname === "/student/dashboard";
+  const hideStudentSidebar = isStudentDashboard;
+  const showSharedTopbar = role === "teacher" || (role === "student" && !isStudentDashboard);
+  const goBack = () => {
+    if (window.history.length > 1) navigate(-1);
+    else navigate(role === "student" ? "/student/dashboard" : "/teacher/dashboard", { replace: true });
+  };
 
   const SidebarContent = ({ isMobile = false, collapsed = false }) => (
     <div className="flex h-full flex-col">
@@ -256,7 +261,7 @@ const [userName, setUserName] = useState(() => getAuthItem("marksPortalName") ||
         ))}
       </nav>
 
-      {role === "teacher" && (
+      {role && (
       <div className="relative border-t border-slate-200/80 p-4 dark:border-slate-800">
         <div
           className={[
@@ -300,16 +305,16 @@ const [userName, setUserName] = useState(() => getAuthItem("marksPortalName") ||
             )}
           </button>
 
-          {!(collapsed && !isMobile) && (
-            <button
-              onClick={handleLogout}
-              className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-              type="button"
-            >
-              <LogoutIcon />
-              <span>Logout</span>
-            </button>
-          )}
+          <button
+            onClick={handleLogout}
+            title="Sign out"
+            aria-label="Sign out"
+            className={`mt-3 inline-flex w-full items-center justify-center gap-2 rounded-2xl border px-3 py-2.5 text-xs font-semibold transition ${role === "student" ? "border-rose-500/30 bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 dark:text-rose-300" : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"}`}
+            type="button"
+          >
+            <LogoutIcon />
+            {(isMobile || !collapsed) && <span>Sign out</span>}
+          </button>
         </div>
       </div>
       )}
@@ -331,7 +336,7 @@ const [userName, setUserName] = useState(() => getAuthItem("marksPortalName") ||
           </aside>
         )}
 
-        {role === "teacher" && (
+        {!isStudentDashboard && (
           <div
             className={[
               "fixed inset-0 z-50 md:hidden transition",
@@ -361,31 +366,22 @@ const [userName, setUserName] = useState(() => getAuthItem("marksPortalName") ||
         )}
 
         <div className="flex h-screen min-w-0 flex-1 flex-col overflow-hidden">
-          {role === "teacher" && (
+          {showSharedTopbar && (
           <header className={`z-30 shrink-0 border-b border-slate-200/80 bg-white/85 px-4 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/75 ${compactExamDuties ? "sm:px-4 md:px-5" : "sm:px-6 md:px-8"}`}>
             <div className="flex h-14 items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-3">
-                {role === "teacher" ? (
-                  <button
-                    type="button"
-                    onClick={() => setMobileOpen(true)}
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 md:hidden"
-                    aria-label="Open menu"
-                  >
-                    <MenuIcon />
-                  </button>
-                ) : showStudentBack ? (
-                  <button
-                    type="button"
-                    onClick={() => navigate(-1)}
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 md:hidden"
-                    aria-label="Go back"
-                    title="Back"
-                  >
+                <button
+                  type="button"
+                  onClick={() => setMobileOpen(true)}
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 md:hidden"
+                  aria-label="Open menu"
+                ><MenuIcon /></button>
+                {showStudentBack && (
+                  <button type="button" onClick={goBack} title="Back" aria-label="Go back"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 md:hidden">
                     <BackIcon />
                   </button>
-                ) : null}
-
+                )}
                 <div className="flex min-w-0 items-center gap-2 md:hidden">
                   <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white shadow-sm dark:bg-violet-600">
                     <CapIcon />
@@ -404,7 +400,7 @@ const [userName, setUserName] = useState(() => getAuthItem("marksPortalName") ||
                   {showStudentBack ? (
                     <button
                       type="button"
-                      onClick={() => navigate(-1)}
+                      onClick={goBack}
                       className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                       aria-label="Go back"
                       title="Back"

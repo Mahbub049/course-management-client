@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import ZipArchiveViewer from "./ZipArchiveViewer";
 
 const MAX_TEXT_PREVIEW_BYTES = 2 * 1024 * 1024;
 
@@ -66,6 +67,8 @@ function normalizeFile(file = {}) {
 function getPreviewType(file = {}) {
   const normalized = normalizeFile(file);
   const extension = getFileExtension(normalized.name);
+
+  if (extension === "zip" || normalized.mimeType.includes("application/zip")) return "zip";
 
   if (extension === "pdf" || normalized.mimeType === "application/pdf") {
     return "pdf";
@@ -347,6 +350,8 @@ function FilePreviewModal({ file, previewType, text, loading, error, onClose }) 
               )}
             </div>
           ) : null}
+
+          {previewType === "zip" ? <ZipArchiveViewer url={file.url} archiveName={file.name} /> : null}
 
           {previewType === "unsupported" ? (
             <PreviewUnavailable message="This file type cannot be previewed safely inside the portal. Open it in a compatible application or download it." />
