@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { clearAuthData, getAuthItem } from "../utils/authStorage";
-import { useTheme } from "../context/ThemeContext";
+import { getAuthItem } from "../utils/authStorage";
 import { fetchStudentCourses } from "../services/studentService";
+import { fetchStudentAttendanceSheet } from "../services/attendanceService";
 import {
   fetchStudentSubmissionAssessments,
   getPublicFileUrl,
@@ -59,23 +59,16 @@ const actionItems = [
 
 function StudentDashboard() {
   const navigate = useNavigate();
-  const { isDark, toggleTheme } = useTheme();
   const studentName = getAuthItem("marksPortalName") || "Student";
   const studentRoll = getAuthItem("marksPortalUsername") || "—";
   const [pendingSubmissions, setPendingSubmissions] = useState([]);
+  const [attendanceAlerts, setAttendanceAlerts] = useState([]);
   const [submissionsLoading, setSubmissionsLoading] = useState(true);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [submissionRefreshKey, setSubmissionRefreshKey] = useState(0);
   const [submissionsCollapsed, setSubmissionsCollapsed] = useState(() => {
     return localStorage.getItem("studentDashboardSubmissionsCollapsed") === "true";
   });
-
-  const handleLogout = () => {
-    clearAuthData();
-    localStorage.removeItem("marksPortalRememberMe");
-    sessionStorage.removeItem("studentCoursesCache");
-    navigate("/login", { replace: true });
-  };
 
   const greeting = useMemo(() => {
     const hour = new Date().getHours();
@@ -87,12 +80,54 @@ function StudentDashboard() {
 
   useEffect(() => {
     let active = true;
-    fetchStudentCourses()
-      .then((list) => {
+
+    const loadAttendanceAlerts = async () => {
+      try {
+        const courses = await fetchStudentCourses();
         if (!active) return;
-        sessionStorage.setItem("studentCoursesCache", JSON.stringify(Array.isArray(list) ? list : []));
-      })
-      .catch(() => {});
+        const courseList = Array.isArray(courses) ? courses : [];
+        sessionStorage.setItem("studentCoursesCache", JSON.stringify(courseList));
+
+        // Keep requests in small batches; existing student attendance endpoint
+        // checks enrollment and returns an exact period-wise percentage.
+        const found = [];
+        const candidates = courseList.filter((course) => course?._id || course?.id);
+        for (let index = 0; index < candidates.length; index += 4) {
+          const batch = candidates.slice(index, index + 4);
+          const results = await Promise.allSettled(
+            batch.map((course) => fetchStudentAttendanceSheet(course._id || course.id))
+          );
+          if (!active) return;
+          results.forEach((result, resultIndex) => {
+            if (result.status !== "fulfilled") return;
+            const data = result.value || {};
+            const totalClasses = Number(data.totalClasses || 0);
+            const totalPresent = Number(data.totalPresent || 0);
+            if (!Number.isFinite(totalClasses) || totalClasses <= 0 || !Number.isFinite(totalPresent)) return;
+            const percentage = Math.min(100, Math.max(0, totalPresent / totalClasses * 100));
+            if (percentage >= 60) return;
+            const course = batch[resultIndex];
+            found.push({
+              id: String(course._id || course.id),
+              code: course.code || data.course?.code || "Course",
+              title: course.title || data.course?.title || "",
+              percentage,
+              totalPresent,
+              totalClasses,
+              isCritical: percentage < 50,
+            });
+          });
+        }
+        if (active) {
+          found.sort((a, b) => Number(b.isCritical) - Number(a.isCritical) || a.percentage - b.percentage);
+          setAttendanceAlerts(found);
+        }
+      } catch (error) {
+        console.error("Could not check attendance alerts", error);
+      }
+    };
+
+    loadAttendanceAlerts();
     return () => { active = false; };
   }, []);
 
@@ -222,30 +257,17 @@ function StudentDashboard() {
               <IdCardIcon />
               Roll {studentRoll}
             </div>
-            <div className="mt-4 grid grid-cols-[minmax(0,1fr)_44px_minmax(0,1fr)] gap-2">
-              <DashboardUtilityButton
-                compact
-                onClick={() => navigate("/change-password")}
-                label="Account"
-                icon={<AccountIcon />}
-              />
-              <DashboardUtilityButton
-                compact
-                iconOnly
-                onClick={toggleTheme}
-                label={isDark ? "Switch to light mode" : "Switch to dark mode"}
-                icon={isDark ? <SunIcon /> : <MoonIcon />}
-              />
-              <DashboardUtilityButton
-                compact
-                onClick={handleLogout}
-                label="Logout"
-                icon={<LogoutIcon />}
-                danger
-              />
-            </div>
+
           </div>
         </div>
+
+        {attendanceAlerts.length > 0 && (
+          <AttendanceRiskPanel
+            items={attendanceAlerts}
+            onApply={(item) => navigate(`/student/issues?course=${encodeURIComponent(item.id)}&category=attendance`)}
+            onAttendance={(item) => navigate(`/student/attendance?course=${encodeURIComponent(item.id)}`)}
+          />
+        )}
 
         {!submissionsLoading && activePendingSubmissions.length > 0 && (
           <CompactSubmissionPanel
@@ -274,18 +296,18 @@ function StudentDashboard() {
 
       {/* Desktop dashboard */}
       <section className="hidden space-y-5 md:block">
-        <div className="relative overflow-hidden rounded-[30px] border border-slate-200/80 bg-gradient-to-br from-white via-violet-50/55 to-sky-50/70 p-7 shadow-sm dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950 lg:p-8">
+        <div className="relative overflow-hidden rounded-[30px] border border-slate-200/80 bg-gradient-to-br from-white via-violet-50/55 to-sky-50/70 p-7 shadow-sm dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950 lg:p-7">
           <div className="pointer-events-none absolute -right-20 -top-24 h-64 w-64 rounded-full bg-violet-300/20 blur-3xl dark:bg-violet-500/10" />
           <div className="pointer-events-none absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-sky-300/20 blur-3xl dark:bg-sky-500/10" />
 
-          <div className="relative flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+          <div className="relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="min-w-0">
               <div className="inline-flex items-center gap-2 rounded-full border border-violet-200 bg-white/80 px-3 py-1.5 text-xs font-bold uppercase tracking-[0.14em] text-violet-700 shadow-sm dark:border-violet-500/20 dark:bg-slate-800/80 dark:text-violet-300">
                 <StudentIcon />
                 Student Dashboard
               </div>
 
-              <h1 className="mt-5 break-words text-3xl font-black tracking-tight text-slate-950 dark:text-white lg:text-4xl">
+              <h1 className="mt-3 break-words text-3xl font-black tracking-tight text-slate-950 dark:text-white lg:text-4xl">
                 {greeting}, {studentName}
               </h1>
 
@@ -295,26 +317,17 @@ function StudentDashboard() {
               </div>
             </div>
 
-            <div className="flex shrink-0 flex-wrap items-center gap-2 lg:max-w-[420px] lg:justify-end">
-              <DashboardUtilityButton
-                onClick={() => navigate("/change-password")}
-                label="Manage Account"
-                icon={<AccountIcon />}
-              />
-              <DashboardUtilityButton
-                onClick={toggleTheme}
-                label={isDark ? "Light Mode" : "Dark Mode"}
-                icon={isDark ? <SunIcon /> : <MoonIcon />}
-              />
-              <DashboardUtilityButton
-                onClick={handleLogout}
-                label="Logout"
-                icon={<LogoutIcon />}
-                danger
-              />
-            </div>
+
           </div>
         </div>
+
+        {attendanceAlerts.length > 0 && (
+          <AttendanceRiskPanel
+            items={attendanceAlerts}
+            onApply={(item) => navigate(`/student/issues?course=${encodeURIComponent(item.id)}&category=attendance`)}
+            onAttendance={(item) => navigate(`/student/attendance?course=${encodeURIComponent(item.id)}`)}
+          />
+        )}
 
         {!submissionsLoading && activePendingSubmissions.length > 0 && (
           <CompactSubmissionPanel
@@ -345,40 +358,74 @@ function StudentDashboard() {
   );
 }
 
-function DashboardUtilityButton({
-  onClick,
-  label,
-  icon,
-  danger = false,
-  compact = false,
-  iconOnly = false,
-}) {
+function AttendanceRiskPanel({ items, onApply, onAttendance }) {
+  const [showAll, setShowAll] = useState(false);
+  const criticalCount = items.filter((item) => item.isCritical).length;
+  const visible = showAll ? items : items.slice(0, 2);
+  const urgent = criticalCount > 0;
+
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={iconOnly ? label : undefined}
-      title={iconOnly ? label : undefined}
-      className={[
-        "inline-flex items-center justify-center rounded-xl border font-bold shadow-sm transition",
-        iconOnly ? "gap-0" : "gap-1.5",
-        compact
-          ? iconOnly
-            ? "h-10 w-11 min-w-0 p-0"
-            : "h-10 w-full min-w-0 whitespace-nowrap px-2 text-[11px]"
-          : "px-3.5 py-2 text-xs",
-        danger
-          ? "border-rose-200 bg-white/90 text-rose-700 hover:bg-rose-50 dark:border-rose-500/30 dark:bg-slate-900/80 dark:text-rose-300 dark:hover:bg-rose-500/10"
-          : "border-slate-200 bg-white/90 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-200 dark:hover:bg-slate-800",
-      ].join(" ")}
+    <section
+      aria-label="Attendance warning"
+      className={`overflow-hidden rounded-2xl border bg-white shadow-sm dark:bg-slate-900 ${urgent
+        ? "border-rose-200 dark:border-rose-500/25"
+        : "border-amber-200 dark:border-amber-500/25"}`}
     >
-      {icon && (
-        <span className={compact ? "inline-flex [&>svg]:h-4 [&>svg]:w-4" : "inline-flex [&>svg]:h-4 [&>svg]:w-4"}>
-          {icon}
+      <div className="flex flex-wrap items-center gap-2.5 px-3 py-2.5 sm:px-4">
+        <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${urgent
+          ? "bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-300"
+          : "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300"}`}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-[18px] w-[18px]" aria-hidden="true">
+            <path d="M12 3 2 20h20L12 3Z" strokeLinejoin="round" />
+            <path d="M12 9v5m0 3h.01" strokeLinecap="round" />
+          </svg>
         </span>
-      )}
-      {!iconOnly && <span className="min-w-0 truncate">{label}</span>}
-    </button>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-xs font-bold text-slate-900 dark:text-white sm:text-sm">
+            {urgent ? "Attendance below 50%" : "Attendance approaching 50%"}
+          </h2>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            {urgent
+              ? `${criticalCount} course${criticalCount !== 1 ? "s" : ""} require${criticalCount === 1 ? "s" : ""} attention. Review absences and submit an attendance application.`
+              : "Your attendance is between 50% and 60%. Review your records."}
+          </p>
+        </div>
+        {items.length > 2 && (
+          <button type="button" onClick={() => setShowAll((value) => !value)}
+            className="shrink-0 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">
+            {showAll ? "Show less" : `+${items.length - 2} more`}
+          </button>
+        )}
+      </div>
+      <div className="divide-y divide-slate-100 border-t border-slate-100 dark:divide-slate-800 dark:border-slate-800">
+        {visible.map((item) => (
+          <div key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 sm:flex-nowrap sm:px-4">
+            <span className={`h-2 w-2 shrink-0 rounded-full ${item.isCritical ? "bg-rose-500" : "bg-amber-500"}`} aria-hidden="true" />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-semibold text-slate-900 dark:text-white" title={`${item.code} · ${item.title}`}>
+                {item.code} <span className="font-normal text-slate-500 dark:text-slate-400">· {item.title}</span>
+              </p>
+              <p className="text-[10px] text-slate-500 dark:text-slate-400">{item.totalPresent} / {item.totalClasses} classes attended</p>
+            </div>
+            <span className={`shrink-0 text-sm font-extrabold tabular-nums ${item.isCritical ? "text-rose-600 dark:text-rose-300" : "text-amber-700 dark:text-amber-300"}`}>
+              {Number(item.percentage.toFixed(1))}%
+            </span>
+            <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:ml-0">
+              <button type="button" onClick={() => onAttendance(item)}
+                className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">
+                Attendance
+              </button>
+              {item.isCritical && (
+                <button type="button" onClick={() => onApply(item)}
+                  className="rounded-lg bg-rose-600 px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-rose-700">
+                  Submit Application
+                </button>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -946,42 +993,6 @@ function CalendarIcon() {
       <path d="M8 2v4M16 2v4M3 10h18" />
       <rect x="3" y="5" width="18" height="16" rx="2" />
       <path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01" />
-    </svg>
-  );
-}
-
-function AccountIcon() {
-  return (
-    <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M20 21a8 8 0 0 0-16 0" />
-      <circle cx="12" cy="7" r="4" />
-    </svg>
-  );
-}
-
-
-function SunIcon() {
-  return (
-    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-      <circle cx="12" cy="12" r="4" />
-      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
-    </svg>
-  );
-}
-
-function MoonIcon() {
-  return (
-    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" />
-    </svg>
-  );
-}
-
-function LogoutIcon() {
-  return (
-    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-      <path d="m16 17 5-5-5-5M21 12H9" />
     </svg>
   );
 }

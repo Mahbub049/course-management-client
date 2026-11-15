@@ -2305,7 +2305,9 @@ export default function TabMarks({ courseId, course }) {
     );
   }, [sortedAssessments]);
 
-  const showMainColumn = courseType === "lab" || ctAssessments.length > 0;
+  const showMainColumn = courseType === "lab"
+    ? labRegularAssessments.length > 0
+    : ctAssessments.length > 0;
 
   const nonCtAssessments = useMemo(() => {
     if (courseType === "lab") {

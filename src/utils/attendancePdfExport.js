@@ -20,17 +20,23 @@ const formatDate = (value) => {
 };
 
 const inferProgram = (course = {}) => {
-  const explicit = safeText(course.department || course.program);
-  if (explicit) return explicit;
+  const explicit = safeText(course.program || course.department);
+  const shift = safeText(course.shift, "Day").toLowerCase();
+  const isEvening = shift === "evening";
+  const searchable = `${explicit} ${safeText(course.code)} ${safeText(course.title)}`.toUpperCase();
 
-  const searchable = `${safeText(course.code)} ${safeText(course.title)}`.toUpperCase();
+  // Department codes such as "CSE" are not printable academic program titles.
+  // Day and evening (DH) reports must not inherit the wrong program label.
+  if (/\bCSE\b/.test(searchable) || /COMPUTER SCIENCE/.test(searchable)) {
+    return isEvening ? "B.Sc. Engg. in CSE (DH)" : "B.Sc in CSE";
+  }
+  if (explicit && !/^(CSE|EEE|ICE|BBA)$/i.test(explicit)) return explicit;
   if (searchable.includes("BBA") || searchable.includes("BUSINESS")) {
     return "Bachelor of Business Administration (BBA)";
   }
   if (searchable.includes("ECONOMICS")) return "B.Sc. (Hons.) in Economics";
-  if (searchable.includes("EEE")) return "B.Sc. Engg. in EEE";
+  if (searchable.includes("EEE")) return isEvening ? "B.Sc. Engg. in EEE (DH)" : "B.Sc. Engg. in EEE";
   if (searchable.includes("ICE")) return "B.Sc. Engg. in ICE";
-  if (searchable.includes("CSE")) return "B.Sc. Engg. in CSE";
   return DEFAULT_PROGRAM;
 };
 
@@ -124,11 +130,11 @@ const buildStudentRows = ({ sessions, dateGroups, students, matrix, rows }) => {
     const totalPresent = Number(meta?.presentCount ?? calculatedPresent);
     const totalClasses = Number(meta?.totalClasses ?? sessions.length);
     const savedPercentage = Number(meta?.percentage);
-    const percentage = Number.isFinite(savedPercentage)
-      ? savedPercentage
-      : totalClasses > 0
-        ? Number(((totalPresent / totalClasses) * 100).toFixed(2))
-        : 0;
+    // Match the official attendance report: show a rounded whole percentage
+    // (e.g. 6 of 11 => 55, 7 of 11 => 64). Do not round intermediate counts.
+    const percentage = totalClasses > 0
+      ? Math.round((totalPresent / totalClasses) * 100)
+      : Number.isFinite(savedPercentage) ? Math.round(savedPercentage) : 0;
     return {
       roll,
       name: safeText(student.name),

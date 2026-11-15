@@ -1,9 +1,12 @@
 // client/src/pages/StudentAttendanceSheetPage.jsx
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { fetchStudentCourses } from "../services/studentCourseService";
 import { fetchStudentAttendanceSheet } from "../services/attendanceService";
 
 export default function StudentAttendanceSheetPage() {
+  const [searchParams] = useSearchParams();
+  const selectedCourseFromLink = searchParams.get("course") || "";
   const [courses, setCourses] = useState([]);
   const [courseId, setCourseId] = useState("");
 
@@ -21,8 +24,13 @@ export default function StudentAttendanceSheetPage() {
         const safeList = list || [];
         setCourses(safeList);
 
-        if (safeList.length > 0 && !courseId) {
-          setCourseId(safeList[0]._id || safeList[0].id || "");
+        const linkedCourse = safeList.find(
+          (course) => String(course._id || course.id) === String(selectedCourseFromLink)
+        );
+        if (linkedCourse) {
+          setCourseId(String(linkedCourse._id || linkedCourse.id));
+        } else if (safeList.length > 0) {
+          setCourseId((current) => current || String(safeList[0]._id || safeList[0].id || ""));
         }
       } catch (e) {
         setErr(e?.response?.data?.message || "Failed to load courses");
@@ -30,7 +38,24 @@ export default function StudentAttendanceSheetPage() {
         setLoadingCourses(false);
       }
     })();
-  }, []);
+  }, [selectedCourseFromLink]);
+
+  // Deep links from the dashboard should open the selected course's
+  // attendance immediately rather than requiring another click.
+  useEffect(() => {
+    if (!selectedCourseFromLink || String(courseId) !== String(selectedCourseFromLink)) return;
+    let active = true;
+    setData(null);
+    setErr("");
+    setLoading(true);
+    fetchStudentAttendanceSheet(courseId)
+      .then((result) => { if (active) setData(result); })
+      .catch((error) => {
+        if (active) setErr(error?.response?.data?.message || "Failed to fetch attendance");
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [courseId, selectedCourseFromLink]);
 
   const handleView = async () => {
     if (!courseId) return setErr("Please select a course");

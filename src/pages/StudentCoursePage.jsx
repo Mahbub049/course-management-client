@@ -485,6 +485,7 @@ export default function StudentCoursePage() {
 
       return (
         a?.structureType !== "lab_final" &&
+        a?.structureType !== "lab_submission" &&
         !n.includes("mid") &&
         !n.includes("final") &&
         !n.includes("att")
@@ -1040,7 +1041,7 @@ export default function StudentCoursePage() {
                   ].join(" ")}
                 />
 
-                {(courseType === "lab" || ctAssessments.length > 0) && <ResultMiniCard
+                {((courseType === "lab" && regularLabAssessments.length > 0) || (courseType !== "lab" && ctAssessments.length > 0)) && <ResultMiniCard
                   label={courseType === "lab" ? "Lab Main" : "CT Main"}
                   value={
                     courseType === "lab"
@@ -1113,7 +1114,7 @@ export default function StudentCoursePage() {
                   </tr>
                 ) : (
                   <>
-                    {(courseType === "lab" || ctAssessments.length > 0) && <tr className="bg-violet-50/40 dark:bg-violet-500/5">
+                    {((courseType === "lab" && regularLabAssessments.length > 0) || (courseType !== "lab" && ctAssessments.length > 0)) && <tr className="bg-violet-50/40 dark:bg-violet-500/5">
                       <td className="px-6 py-5">
                         <div className="font-semibold text-slate-900 dark:text-white">
                           {getMainComponentLabel(courseType)}
@@ -1497,7 +1498,7 @@ export default function StudentCoursePage() {
                     );
                   })}
 
-                {(courseType === "lab" || ctAssessments.length > 0) && <div className="rounded-2xl border border-violet-200 bg-violet-50/60 p-4 shadow-sm dark:border-violet-500/20 dark:bg-violet-500/10">
+                {((courseType === "lab" && regularLabAssessments.length > 0) || (courseType !== "lab" && ctAssessments.length > 0)) && <div className="rounded-2xl border border-violet-200 bg-violet-50/60 p-4 shadow-sm dark:border-violet-500/20 dark:bg-violet-500/10">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="font-semibold text-slate-900 dark:text-white">

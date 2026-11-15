@@ -135,11 +135,9 @@ const [userName, setUserName] = useState(() => getAuthItem("marksPortalName") ||
   const showStudentBack =
     role === "student" && location.pathname !== "/student/dashboard";
 
-  // The student dashboard has its own navigation; every other student page
-  // uses the same persistent sidebar, top bar and mobile menu.
-  const isStudentDashboard = role === "student" && location.pathname === "/student/dashboard";
-  const hideStudentSidebar = isStudentDashboard;
-  const showSharedTopbar = role === "teacher" || (role === "student" && !isStudentDashboard);
+  // Keep the same navigation shell on the dashboard and every student detail page.
+  // The dashboard is the navigation root, so its Back button remains hidden.
+  const showSharedTopbar = role === "teacher" || role === "student";
   const goBack = () => {
     if (window.history.length > 1) navigate(-1);
     else navigate(role === "student" ? "/student/dashboard" : "/teacher/dashboard", { replace: true });
@@ -325,7 +323,7 @@ const [userName, setUserName] = useState(() => getAuthItem("marksPortalName") ||
   return (
     <div className="h-screen overflow-hidden bg-slate-100 text-slate-900 transition-colors duration-300 dark:bg-[#020617] dark:text-slate-100">
       <div className="flex h-screen overflow-hidden">
-        {!hideStudentSidebar && (
+        {(role === "teacher" || role === "student") && (
           <aside
             className={[
               "sticky left-0 top-0 hidden h-screen shrink-0 overflow-hidden border-r border-slate-200/80 bg-white/90 backdrop-blur-sm transition-all duration-300 dark:border-slate-800 dark:bg-slate-950/80 md:flex md:flex-col",
@@ -336,7 +334,7 @@ const [userName, setUserName] = useState(() => getAuthItem("marksPortalName") ||
           </aside>
         )}
 
-        {!isStudentDashboard && (
+        {(role === "teacher" || role === "student") && (
           <div
             className={[
               "fixed inset-0 z-50 md:hidden transition",
