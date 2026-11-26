@@ -11,6 +11,7 @@ import { fetchTeacherCourses, updateCourseRequest } from "../services/courseServ
 import Swal from "sweetalert2";
 import { attendanceIssueRefs, issueCategoryAccess } from "../utils/issueAccess";
 import IssueAttachmentViewer from "../components/IssueAttachmentViewer";
+import IssueReportModal, { ReportDownloadIcon } from "../components/IssueReportModal";
 
 const STATUS_BADGE_CLASSES = {
   open: "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:border-rose-500/20",
@@ -160,6 +161,7 @@ export default function TeacherComplaintsPage() {
   const [centralMessage, setCentralMessage] = useState("");
   const [includeAllPending, setIncludeAllPending] = useState(false);
   const [previewFile, setPreviewFile] = useState(null);
+  const [reportOpen, setReportOpen] = useState(false);
 
   const [statusFilter, setStatusFilter] = useState("all");
   const [categoryFilter, setCategoryFilter] = useState("all");
@@ -626,6 +628,7 @@ export default function TeacherComplaintsPage() {
 
   return (
     <div className="mx-auto space-y-8 px-4 py-1 md:px-6">
+      {reportOpen && <IssueReportModal onClose={() => setReportOpen(false)} />}
       <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
         <div className="min-w-0">
           <div className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
@@ -647,6 +650,10 @@ export default function TeacherComplaintsPage() {
           <StatChip label="Open" value={stats.open} tone="open" />
           <StatChip label="In Review" value={stats.inReview} tone="in_review" />
           <StatChip label="Resolved" value={stats.resolved} tone="resolved" />
+          <button type="button" onClick={() => setReportOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:bg-indigo-600 dark:hover:bg-indigo-500">
+            <ReportDownloadIcon /> Download Issue Report
+          </button>
 
           <button
             onClick={() => navigate("/teacher/dashboard")}

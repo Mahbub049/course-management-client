@@ -11,6 +11,7 @@ import {
 import Swal from "sweetalert2";
 import SmartFileActions from "../components/SmartFileActions";
 import { fetchStudentPendingProjectSubmissions } from "../services/projectSubmissionService";
+import { listStudentForms, listUnreadFormTopics, markFormTopicsSeen } from "../services/portalFormService";
 
 const actionItems = [
   {
@@ -25,6 +26,13 @@ const actionItems = [
     description: "Open running submissions and review previous submission tasks by course.",
     route: "/student/submissions",
     accent: "amber",
+    icon: <SubmissionIcon />,
+  },
+  {
+    title: "Forms",
+    description: "Complete course forms, create groups and read teacher assignments.",
+    route: "/student/forms",
+    accent: "indigo",
     icon: <SubmissionIcon />,
   },
   {
@@ -63,6 +71,8 @@ function StudentDashboard() {
   const studentRoll = getAuthItem("marksPortalUsername") || "—";
   const [pendingSubmissions, setPendingSubmissions] = useState([]);
   const [attendanceAlerts, setAttendanceAlerts] = useState([]);
+  const [portalForms, setPortalForms] = useState([]);
+  const [newTopics, setNewTopics] = useState([]);
   const [submissionsLoading, setSubmissionsLoading] = useState(true);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [submissionRefreshKey, setSubmissionRefreshKey] = useState(0);
@@ -129,6 +139,27 @@ function StudentDashboard() {
 
     loadAttendanceAlerts();
     return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    listStudentForms().then((forms) => {
+      if (active) setPortalForms(Array.isArray(forms) ? forms : []);
+    }).catch((err) => console.error('Could not load student forms', err));
+    return () => { active = false; };
+  }, []);
+
+  // Server-backed one-time announcements: the panel is shown during this visit
+  // and marked seen so it does not appear on the student's next login/device.
+  useEffect(() => {
+    let mounted = true;
+    listUnreadFormTopics().then(async (items) => {
+      if (!mounted || !Array.isArray(items) || !items.length) return;
+      setNewTopics(items);
+      try { await markFormTopicsSeen(items.map((item) => item._id)); }
+      catch (e) { console.error('Could not save topic notification seen state', e); }
+    }).catch((e) => console.error('Could not load form topics', e));
+    return () => { mounted = false; };
   }, []);
 
   useEffect(() => {
@@ -204,6 +235,11 @@ function StudentDashboard() {
     };
   }, [submissionRefreshKey]);
 
+  const pendingForms = useMemo(() => portalForms.filter((form) =>
+    form.status === 'published' && !form.mySubmission &&
+    (!form.dueAt || new Date(form.dueAt).getTime() >= nowTick)
+  ), [portalForms, nowTick]);
+
   const activePendingSubmissions = useMemo(
     () => pendingSubmissions.filter((item) => isPendingSubmissionActive(item, nowTick)),
     [pendingSubmissions, nowTick]
@@ -260,6 +296,10 @@ function StudentDashboard() {
 
           </div>
         </div>
+
+        {newTopics.length > 0 && <CompactTopicPanel items={newTopics} onOpen={(id) => navigate(`/student/forms?form=${encodeURIComponent(id)}`)} />}
+
+        {pendingForms.length > 0 && <CompactFormsPanel items={pendingForms} onOpen={(id) => navigate(`/student/forms?form=${encodeURIComponent(id)}`)} onAll={() => navigate('/student/forms')} />}
 
         {attendanceAlerts.length > 0 && (
           <AttendanceRiskPanel
@@ -321,6 +361,10 @@ function StudentDashboard() {
           </div>
         </div>
 
+        {newTopics.length > 0 && <CompactTopicPanel items={newTopics} onOpen={(id) => navigate(`/student/forms?form=${encodeURIComponent(id)}`)} />}
+
+        {pendingForms.length > 0 && <CompactFormsPanel items={pendingForms} onOpen={(id) => navigate(`/student/forms?form=${encodeURIComponent(id)}`)} onAll={() => navigate('/student/forms')} />}
+
         {attendanceAlerts.length > 0 && (
           <AttendanceRiskPanel
             items={attendanceAlerts}
@@ -355,6 +399,30 @@ function StudentDashboard() {
         </div>
       </section>
     </div>
+  );
+}
+
+function CompactTopicPanel({ items, onOpen }) {
+  const first = items[0];
+  return <section aria-label="New assigned topics" className="flex flex-wrap items-center gap-3 rounded-2xl border border-indigo-200 bg-white px-3 py-3 shadow-sm dark:border-indigo-500/30 dark:bg-slate-900 sm:px-4">
+    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300"><SubmissionIcon /></span>
+    <div className="min-w-0 flex-1"><p className="text-sm font-bold text-slate-950 dark:text-white">{items.length === 1 ? 'New topic assigned to you' : `${items.length} new topics assigned`}</p>
+      <p className="mt-0.5 truncate text-sm text-slate-500 dark:text-slate-400">{first.course?.code || 'Course'} · {first.audience === 'group' ? 'Group topic' : 'Individual topic'}: {first.value ? `${first.title} — ${first.value}` : (first.title || first.message)}</p></div>
+    <button type="button" className="ml-auto rounded-lg bg-indigo-600 px-3 py-2.5 text-sm font-bold text-white hover:bg-indigo-700" onClick={() => onOpen(first.form?._id || first.form)}>View topic</button>
+  </section>;
+}
+
+function CompactFormsPanel({ items, onOpen, onAll }) {
+  const lead = items[0];
+  return (
+    <section aria-label="Pending course forms" className="flex flex-wrap items-center gap-3 rounded-2xl border border-indigo-200 bg-white px-3 py-3 shadow-sm dark:border-indigo-500/25 dark:bg-slate-900 sm:px-4">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-500/10 dark:text-indigo-300"><SubmissionIcon /></span>
+      <div className="min-w-0 flex-1"><p className="text-xs font-bold text-slate-950 dark:text-white">{items.length} form{items.length === 1 ? '' : 's'} awaiting your response</p>
+        <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">{lead.course?.code || 'Course'} · {lead.title}{items.length > 1 ? ` and ${items.length - 1} more` : ''}</p>
+      </div>
+      <div className="ml-auto flex gap-2"><button type="button" className="rounded-lg border border-slate-200 px-2.5 py-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800" onClick={onAll}>All forms</button>
+        <button type="button" className="rounded-lg bg-indigo-600 px-3 py-2 text-[11px] font-bold text-white hover:bg-indigo-700" onClick={() => onOpen(lead._id)}>Open form</button></div>
+    </section>
   );
 }
 

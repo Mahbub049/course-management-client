@@ -36,6 +36,7 @@ export default function TeacherCourseLayout({
     { id: "assessments", label: "Assessments", icon: <ClipboardIcon /> },
     ...(isProjectMode ? [{ id: "projects", label: "Projects", icon: <ProjectIcon /> }] : []),
     { id: "submissions", label: "Submissions", icon: <UploadIcon /> },
+    { id: "forms", label: "Forms", icon: <ClipboardIcon /> },
     { id: "students", label: "Students", icon: <UsersIcon /> },
     ...(isSelfStudy ? [{ id: "bill", label: "Bill Generate", icon: <BillIcon /> }] : []),
     { id: "settings", label: "Settings", icon: <SettingsIcon /> },
@@ -45,6 +46,7 @@ export default function TeacherCourseLayout({
     { id: "obe", label: "OBE CO-PO", icon: <TargetIcon /> },
     ...(isCourseFileEligible ? [{ id: "course-file", label: "Course File", icon: <FolderIcon /> }] : []),
     { id: "submissions", label: "Submissions", icon: <UploadIcon /> },
+    { id: "forms", label: "Forms", icon: <ClipboardIcon /> },
     ...(isProjectMode ? [{ id: "projects", label: "Projects", icon: <ProjectIcon /> }] : []),
     { id: "students", label: "Students", icon: <UsersIcon /> },
     ...(isSelfStudy ? [{ id: "bill", label: "Bill Generate", icon: <BillIcon /> }] : []),
@@ -115,8 +117,7 @@ export default function TeacherCourseLayout({
 
           <div className="mt-6 border-t border-slate-200/80 pt-4 dark:border-slate-800">
             <div
-              className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 lg:mx-0 lg:grid lg:overflow-visible lg:px-0 lg:pb-0"
-              style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
+              className="-mx-1 flex w-full gap-2 overflow-x-auto px-1 pb-1 lg:mx-0 lg:overflow-visible lg:px-0"
             >
               {tabs.map((tab) => {
                 const isActive = activeTab === tab.id;
@@ -126,7 +127,7 @@ export default function TeacherCourseLayout({
                     type="button"
                     onClick={() => setActiveTab(tab.id)}
                     className={[
-                      "group relative inline-flex h-[52px] min-w-[138px] shrink-0 items-center justify-center gap-2 rounded-xl border px-3 text-[13px] font-semibold transition-all duration-200 lg:min-w-0 lg:w-full",
+                      "group relative inline-flex h-[52px] min-w-[132px] shrink-0 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-[12px] font-semibold transition-all duration-200 lg:min-w-0 lg:flex-1 lg:shrink lg:text-[13px]",
                       isActive
                         ? "border-indigo-600 bg-indigo-600 text-white shadow-[0_8px_20px_-12px_rgba(79,70,229,0.9)]"
                         : "border-slate-200 bg-slate-50/70 text-slate-700 hover:border-slate-300 hover:bg-white hover:text-slate-950 dark:border-slate-800 dark:bg-slate-900/80 dark:text-slate-300 dark:hover:border-slate-700 dark:hover:bg-slate-900 dark:hover:text-white",

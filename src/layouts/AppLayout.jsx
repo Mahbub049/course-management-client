@@ -103,6 +103,7 @@ const [userName, setUserName] = useState(() => getAuthItem("marksPortalName") ||
     { to: "/student/dashboard", label: "Dashboard", icon: <DashboardIcon /> },
     { to: "/student/marks", label: "Marks", icon: <BookIcon /> },
     { to: "/student/submissions", label: "Submissions", icon: <NotebookIcon /> },
+    { to: "/student/forms", label: "Forms", icon: <NotebookIcon /> },
     { to: "/student/attendance", label: "Attendance", icon: <CalendarIcon /> },
     { to: "/student/counselling", label: "Counselling", icon: <CounsellingIcon /> },
     { to: "/student/issues", label: "Issues", icon: <AlertIcon /> },

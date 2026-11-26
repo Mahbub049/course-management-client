@@ -13,6 +13,7 @@ import TeacherLabSubmissions from "./teacherCourse/TeacherLabSubmissions";
 import TabObe from "./teacherCourse/TabObe";
 import TabSelfStudyBill from "./teacherCourse/TabSelfStudyBill";
 import TabCourseFile from "./teacherCourse/TabCourseFile";
+import TabForms from "./teacherCourse/TabForms";
 
 import { fetchCourseById } from "../services/courseService";
 
@@ -24,6 +25,7 @@ const BASE_TABS = [
   "materials",
   "obe",
   "submissions",
+  "forms",
   "students",
   "settings",
 ];
@@ -158,6 +160,8 @@ export default function TeacherCoursePage() {
       {activeTab === "submissions" && (
         <TeacherLabSubmissions courseId={courseId} />
       )}
+
+      {activeTab === "forms" && <TabForms course={course} />}
 
       {activeTab === "projects" && <TabProjects course={course} />}
 

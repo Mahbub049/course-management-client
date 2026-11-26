@@ -57,3 +57,9 @@ export const bulkManageIssueAccess = async (payload) => {
   const res = await api.post('/complaints/teacher/access/bulk', payload);
   return res.data;
 };
+
+// TEACHER: historical report, scoped to owned courses on the server.
+export const fetchTeacherIssueReport = async (filters) => {
+  const res = await api.get("/complaints/teacher/report", { params: filters });
+  return res.data;
+};
