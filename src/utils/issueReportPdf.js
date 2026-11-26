@@ -109,11 +109,74 @@ export function createIssueReportPdf(report, teacher = {}) {
     draw(label, x + 9, y + 16, 7.5, MUTED, true); draw(String(count), x + 9, y + 39, 19, index === 0 ? ACCENT : INK, true);
   });
   y += 69;
-  textBlock(['attendance','marks','general'].map(c => `${TYPE[c]}: ${issues.filter(i => categoryOf(i) === c).length}`).join('   |   '), { size: 10, color: MUTED, bold: true });
-  textBlock('Each application is counted once, including multi-session attendance requests. Archived course and saved historical applications are included; evidence files are listed by name only.', { size: 9, color: MUTED, leading: 14 });
-  y += 12; rule(y); y += 23;
-  textBlock('APPLICATION REGISTER', { size: 10, color: ACCENT, bold: true }); y += 6;
-  if (!issues.length) textBlock('No applications match the selected filters.', { color: MUTED });
+  // The summary uses exactly the same filtered applications as the register.
+  const categories = ['attendance', 'marks', 'general'];
+  const statuses = ['open', 'in_review', 'resolved', 'rejected'];
+  const otherCategory = issues.some(issue => !categories.includes(categoryOf(issue)));
+  const otherStatus = issues.some(issue => !statuses.includes(issue.status));
+  const rowKeys = [...categories, ...(otherCategory ? ['other'] : [])];
+  const statusKeys = [...statuses, ...(otherStatus ? ['other'] : [])];
+  const countsFor = records => [
+    ...statusKeys.map(key => records.filter(issue => key === 'other'
+      ? !statuses.includes(issue.status) : issue.status === key).length),
+    records.length,
+  ];
+  const summaryRows = rowKeys.map(key => ({
+    label: TYPE[key] || 'Other',
+    counts: countsFor(issues.filter(issue => key === 'other'
+      ? !categories.includes(categoryOf(issue)) : categoryOf(issue) === key)),
+  }));
+  summaryRows.push({ label: 'Grand total', counts: countsFor(issues) });
+
+  function drawSummaryTable() {
+    const headers = ['Issue type', ...statusKeys.map(key => STATUS[key] || 'Other'), 'Total'];
+    const labelW = otherStatus ? 112 : 135;
+    const countW = (CW - labelW) / (headers.length - 1);
+    const rowH = 31, headH = 32;
+    ensure(45 + headH + summaryRows.length * rowH);
+    draw('ISSUE SUMMARY', M, y, 11, ACCENT, true); y += 17;
+    draw('Applications by issue type and current status', M, y, 9.5, MUTED); y += 13;
+    const top = y;
+    doc.setFillColor('#18263c'); doc.rect(M, y, CW, headH, 'F');
+    draw(headers[0], M + 12, y + 20, 9, '#ffffff', true);
+    headers.slice(1).forEach((label, i) => {
+      const cx = M + labelW + countW * (i + 0.5);
+      draw(label, cx - width(label, 8.5, true) / 2, y + 20, 8.5, '#ffffff', true);
+    });
+    y += headH;
+    summaryRows.forEach((row, index) => {
+      const total = index === summaryRows.length - 1;
+      doc.setFillColor(total ? '#eae9f7' : index % 2 === 0 ? '#ffffff' : '#f5f7fa');
+      doc.rect(M, y, CW, rowH, 'F');
+      if (!total) {
+        doc.setFillColor('#f0f1f9'); doc.rect(W - M - countW, y, countW, rowH, 'F');
+      }
+      draw(row.label, M + 12, y + 19, 10, total ? ACCENT : INK, true);
+      row.counts.forEach((count, i) => {
+        const label = String(count), emph = total || i === row.counts.length - 1;
+        const cx = M + labelW + countW * (i + 0.5);
+        draw(label, cx - width(label, 10, emph) / 2, y + 19, 10,
+          emph ? ACCENT : count === 0 ? MUTED : INK, emph);
+      });
+      y += rowH;
+      rule(y);
+    });
+    doc.setDrawColor(LINE); doc.setLineWidth(0.65);
+    doc.rect(M, top, CW, y - top, 'S');
+    y += 23;
+  }
+  drawSummaryTable();
+  textBlock('COUNTING BASIS', { size: 8.5, color: ACCENT, bold: true, leading: 15 });
+  textBlock('Counts reflect the selected semester, course, issue type and status filters. Each application is counted once, including multi-session attendance requests.', { size: 9, color: MUTED, leading: 14 });
+  textBlock('Archived course and saved historical applications are included; evidence files are listed by name only.', { size: 9, color: MUTED, leading: 14 });
+  y += 10;
+  if (issues.length) {
+    textBlock('Individual applications and teacher replies begin on the next page.', { size: 9, color: MUTED, leading: 14 });
+    newPage();
+    textBlock('APPLICATION REGISTER', { size: 10, color: ACCENT, bold: true }); y += 6;
+  } else {
+    textBlock('No applications match the selected filters.', { color: MUTED });
+  }
   issues.forEach((issue, index) => {
     issueIndex = index + 1;
     const c = issue.course, student = issue.student;
