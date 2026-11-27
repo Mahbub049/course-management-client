@@ -61,6 +61,7 @@ const buildSemesterOptions = (courseList = []) => {
 export default function TeacherAttendancePage() {
   const dateInputRef = useRef(null);
   const copyTargetDateRef = useRef(null);
+  const copyReviewRef = useRef(null);
 
   const [courses, setCourses] = useState([]);
   const [loadingCourses, setLoadingCourses] = useState(true);
@@ -96,13 +97,16 @@ export default function TeacherAttendancePage() {
   const [copyOpen, setCopyOpen] = useState(false);
   const [copyLoading, setCopyLoading] = useState(false);
   const [copyError, setCopyError] = useState("");
+  const [copyPreview, setCopyPreview] = useState(null);
+  const [copyDecisions, setCopyDecisions] = useState({});
   const [copyForm, setCopyForm] = useState({
     courseId: "",
+    targetCourseId: "",
     sourceDate: "",
     sourcePeriod: "",
     targetDate: "",
     targetPeriod: 2,
-    overwrite: true,
+    overwrite: false,
   });
 
   const isExistingMode = mode === "update" || mode === "delete";
@@ -123,6 +127,19 @@ export default function TeacherAttendancePage() {
     [copySessionState.sessions, copyForm.sourceDate]
   );
   const validCopySource = Boolean(copyForm.sourceDate && sourceDayPeriods.includes(Number(copyForm.sourcePeriod)));
+  const copyCourses = mode === "archive" ? archivedCourses : courses;
+  const targetCopyCourseId = copyForm.targetCourseId || copyForm.courseId;
+  const copySameSession = targetCopyCourseId === copyForm.courseId && copyForm.sourceDate === copyForm.targetDate && Number(copyForm.sourcePeriod) === Number(copyForm.targetPeriod);
+  const copyPending = copyPreview?.unmatched.filter(student => typeof copyDecisions[student.roll] !== "boolean").length || 0;
+  useEffect(() => {
+    if (copyPreview) copyReviewRef.current?.scrollIntoView({ block: "nearest" });
+  }, [copyPreview]);
+  const updateCopyForm = (changes) => {
+    setCopyForm(prev => ({ ...prev, ...changes }));
+    setCopyPreview(null);
+    setCopyDecisions({});
+    setCopyError("");
+  };
 
   useEffect(() => {
     async function loadCourses() {
@@ -462,18 +479,21 @@ export default function TeacherAttendancePage() {
   };
 
   const openCopyAttendance = () => {
-    const copyCourses = mode === "archive" ? archivedCoursesForSemester : courses;
-    const fallbackCourse = form.courseId || (copyCourses[0]?._id || copyCourses[0]?.id || "");
+    const fallbackCourses = mode === "archive" ? archivedCoursesForSemester : courses;
+    const fallbackCourse = form.courseId || (fallbackCourses[0]?._id || fallbackCourses[0]?.id || "");
     const sourceIsLoaded = mode === "archive" && archiveSessionState === "existing";
     setCopyForm({
       courseId: fallbackCourse,
+      targetCourseId: "",
       sourceDate: sourceIsLoaded ? form.date : "",
       sourcePeriod: sourceIsLoaded ? form.period : "",
       targetDate: sourceIsLoaded ? "" : form.date || "",
       targetPeriod: sourceIsLoaded ? Number(form.period) : 2,
-      overwrite: true,
+      overwrite: false,
     });
     setCopyError("");
+    setCopyPreview(null);
+    setCopyDecisions({});
     setCopyOpen(true);
   };
 
@@ -485,38 +505,45 @@ export default function TeacherAttendancePage() {
 
   const handleCopyAttendance = async (e) => {
     e.preventDefault();
+    if (copyLoading) return;
     setCopyError("");
-
-    if (!copyForm.courseId || !validCopySource || !copyForm.targetDate || !copyForm.targetPeriod) {
-      setCopyError("Select a recorded source date and period, and a target date and period.");
+    if (!copyForm.courseId || !targetCopyCourseId || !validCopySource || !copyForm.targetDate || !copyForm.targetPeriod || copySameSession) {
+      setCopyError("Select a recorded source and a different target session.");
       return;
     }
-
+    if (copyPreview && copyPending) return;
     setCopyLoading(true);
     try {
-      const result = await copyAttendancePeriod({
-        courseId: copyForm.courseId,
-        sourceDate: copyForm.sourceDate,
-        sourcePeriod: Number(copyForm.sourcePeriod),
-        targetDate: copyForm.targetDate,
-        targetPeriod: Number(copyForm.targetPeriod),
-        overwrite: !!copyForm.overwrite,
-      });
-
+      const payload = {
+        sourceCourseId: copyForm.courseId, targetCourseId: targetCopyCourseId,
+        sourceDate: copyForm.sourceDate, sourcePeriod: Number(copyForm.sourcePeriod),
+        targetDate: copyForm.targetDate, targetPeriod: Number(copyForm.targetPeriod), overwrite: copyForm.overwrite,
+      };
+      if (!copyPreview) {
+        const review = await copyAttendancePeriod({ ...payload, preview: true });
+        setCopyPreview(review);
+        setCopyDecisions({});
+        return;
+      }
+      const result = await copyAttendancePeriod({ ...payload, reviewKey: copyPreview.reviewKey,
+        decisions: copyPreview.unmatched.map(({ roll }) => ({ roll, present: copyDecisions[roll] })) });
       setCopyOpen(false);
-      setSessionRevision((revision) => revision + 1);
+      setCopyPreview(null);
+      setCopyDecisions({});
+      setSessionRevision(revision => revision + 1);
+      // A loaded target sheet must not retain stale values after copying.
+      if (form.courseId === targetCopyCourseId && form.date === copyForm.targetDate && (mode === "create" || Number(form.period) === Number(copyForm.targetPeriod))) {
+        resetSheet();
+      }
       await Swal.fire({
-        icon: "success",
-        title: result.action === "overwritten" ? "Attendance Replaced" : "Attendance Copied",
-        html: `<div style="text-align:left"><p>Copied <b>${result.source.date} · Period ${result.source.period}</b></p><p>to <b>${result.target.date} · Period ${result.target.period}</b>.</p><p style="margin-top:8px">Present: <b>${result.present}</b> &nbsp; Absent: <b>${result.absent}</b></p></div>`,
+        icon: "success", title: result.action === "overwritten" ? "Attendance Replaced" : "Attendance Copied",
+        text: `${result.totalStudents} students • Present: ${result.present} • Absent: ${result.absent}. Saved to ${result.target.date}, Period ${result.target.period}.`,
         confirmButtonText: "OK",
       });
     } catch (err) {
-      console.error(err);
+      if (err?.response?.status === 409) { setCopyPreview(null); setCopyDecisions({}); }
       setCopyError(err?.response?.data?.message || "Failed to copy attendance.");
-    } finally {
-      setCopyLoading(false);
-    }
+    } finally { setCopyLoading(false); }
   };
 
   const handleDeleteArchivedAttendance = async () => {
@@ -1240,117 +1267,82 @@ export default function TeacherAttendancePage() {
       </section>
 
       {copyOpen && (
-        <div
-          className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) closeCopyAttendance();
-          }}
-        >
-          <form
-            onSubmit={handleCopyAttendance}
-            className="w-full max-w-xl overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900"
-          >
-            <div className="flex items-start justify-between border-b border-slate-200 bg-slate-50 px-5 py-4 dark:border-slate-800 dark:bg-slate-900">
+        <div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/65 p-3 backdrop-blur-sm sm:p-5" onMouseDown={e => { if (e.target === e.currentTarget) closeCopyAttendance(); }}>
+          <form role="dialog" aria-modal="true" aria-labelledby="copy-attendance-title" onSubmit={handleCopyAttendance} className="flex max-h-[94dvh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-4 dark:border-slate-800 dark:bg-slate-900">
               <div className="flex gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-600 dark:border-indigo-500/25 dark:bg-indigo-500/10 dark:text-indigo-300"><CopyIcon /></div>
-                <div>
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">Copy Attendance</h3>
-                  <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">Choose a recorded source class. Copy To can be a new date or an existing period.</p>
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-indigo-200 bg-indigo-50 text-indigo-600 dark:border-indigo-500/25 dark:bg-indigo-500/10 dark:text-indigo-300"><CopyIcon /></div>
+                <div><h3 id="copy-attendance-title" className="text-lg font-bold text-slate-900 dark:text-white">Copy Attendance</h3>
+                  <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">Copy between sessions or courses. Students are matched by their unique roll number.</p>
                 </div>
               </div>
-              <button type="button" onClick={closeCopyAttendance} className="rounded-xl p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200" aria-label="Close"><CloseIcon /></button>
+              <button type="button" disabled={copyLoading} onClick={closeCopyAttendance} className="rounded-xl p-2 text-slate-400 hover:bg-slate-200/60 disabled:opacity-50 dark:hover:bg-slate-800" aria-label="Close"><CloseIcon /></button>
             </div>
-
-            <div className="space-y-4 p-5">
-              <div>
-                <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Course</label>
-                <select
-                  value={copyForm.courseId}
-                  onChange={(e) => { setCopyForm((prev) => ({ ...prev, courseId: e.target.value, sourceDate: "", sourcePeriod: "" })); setCopyError(""); }}
-                  className={commonInputClass}
-                >
-                  <option value="">Select course</option>
-                  {(mode === "archive" ? archivedCoursesForSemester : courses).map((c, i) => {
-                    const id = c._id || c.id;
-                    return <option key={id || i} value={id}>{c.code} – {c.title} (Sec {c.section})</option>;
-                  })}
-                </select>
+            <div className="min-h-0 flex-1 overflow-y-auto p-5">
+              <div className="mb-4 flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                <span className={copyPreview ? "text-slate-500" : "text-indigo-600 dark:text-indigo-300"}>01 · Select sessions</span><span className="h-px w-8 bg-slate-300 dark:bg-slate-700"/><span className={copyPreview ? "text-indigo-600 dark:text-indigo-300" : ""}>02 · Review &amp; copy</span>
               </div>
-
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-700 dark:bg-slate-800/35">
-                  <div className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white"><SourceIcon /> Copy From</div>
-                  <div className="grid gap-3">
-                    <div>
-                      <label className="mb-1.5 block text-xs font-semibold text-slate-500 dark:text-slate-400">Date</label>
-                      <AttendanceSessionDatePicker
-                        value={copyForm.sourceDate}
-                        sessions={copySessionState.sessions}
-                        disabled={!copyForm.courseId || copySessionState.loading || !!copySessionState.error}
-                        onChange={(date) => {
-                          const firstPeriod = copySessionState.sessions.find((session) => session.date === date)?.period;
-                          setCopyForm((prev) => ({ ...prev, sourceDate: date, sourcePeriod: firstPeriod ?? "" }));
-                          setCopyError("");
-                        }}
-                        placeholder={copySessionState.loading ? "Loading dates..." : "Recorded date"}
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1.5 block text-xs font-semibold text-slate-500 dark:text-slate-400">Period</label>
-                      <select value={copyForm.sourcePeriod} disabled={!copyForm.sourceDate || copySessionState.loading} onChange={(e) => setCopyForm((prev) => ({ ...prev, sourcePeriod: e.target.value }))} className={`${commonInputClass} disabled:cursor-not-allowed disabled:opacity-60`}>
-                        <option value="">Select period</option>
-                        {sourceDayPeriods.map((p) => <option key={p} value={p}>Period {p}</option>)}
+              <fieldset disabled={copyLoading} className="min-w-0 space-y-4 disabled:opacity-70">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="min-w-0 space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-700 dark:bg-slate-800/35">
+                    <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white"><SourceIcon /> Copy From</div>
+                    <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">Source course
+                      <select value={copyForm.courseId} onChange={e => updateCopyForm({ courseId: e.target.value, sourceDate: "", sourcePeriod: "", ...(copyForm.targetCourseId === e.target.value ? { targetCourseId: "" } : {}) })} className={`mt-1.5 ${commonInputClass}`}>
+                        <option value="">Select course</option>{copyCourses.map(c => <option key={c._id || c.id} value={c._id || c.id}>{copyCourseLabel(c)}</option>)}
                       </select>
+                    </label>
+                    <div><label className="mb-1.5 block text-xs font-semibold text-slate-500 dark:text-slate-400">Recorded date</label>
+                      <AttendanceSessionDatePicker value={copyForm.sourceDate} sessions={copySessionState.sessions} disabled={copyLoading || !copyForm.courseId || copySessionState.loading || !!copySessionState.error} onChange={date => updateCopyForm({ sourceDate: date, sourcePeriod: copySessionState.sessions.find(session => session.date === date)?.period ?? "" })} placeholder={copySessionState.loading ? "Loading dates..." : "Recorded date"}/>
                     </div>
+                    <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">Period
+                      <select value={copyForm.sourcePeriod} disabled={!copyForm.sourceDate || copySessionState.loading} onChange={e => updateCopyForm({ sourcePeriod: e.target.value })} className={`mt-1.5 ${commonInputClass} disabled:opacity-60`}><option value="">Select period</option>{sourceDayPeriods.map(p => <option key={p} value={p}>Period {p}</option>)}</select>
+                    </label>
+                  </div>
+                  <div className="min-w-0 space-y-3 rounded-2xl border border-indigo-200/80 bg-indigo-50/30 p-4 dark:border-indigo-500/25 dark:bg-indigo-500/5">
+                    <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white"><TargetIcon /> Copy To</div>
+                    <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">Target course
+                      <select value={copyForm.targetCourseId} onChange={e => updateCopyForm({ targetCourseId: e.target.value })} className={`mt-1.5 ${commonInputClass}`}><option value="">Same as source course</option>{copyCourses.filter(c => (c._id || c.id) !== copyForm.courseId).map(c => <option key={c._id || c.id} value={c._id || c.id}>{copyCourseLabel(c)}</option>)}</select>
+                    </label>
+                    <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">Target date
+                      <input ref={copyTargetDateRef} type="date" value={copyForm.targetDate} onClick={() => openDatePicker(copyTargetDateRef)} onChange={e => updateCopyForm({ targetDate: e.target.value })} className={`mt-1.5 ${commonInputClass} cursor-pointer [color-scheme:light] dark:[color-scheme:dark]`}/>
+                    </label>
+                    <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">Period
+                      <select value={copyForm.targetPeriod} onChange={e => updateCopyForm({ targetPeriod: e.target.value })} className={`mt-1.5 ${commonInputClass}`}>{Array.from({ length: 20 }, (_, i) => i + 1).map(p => <option key={p} value={p}>Period {p}</option>)}</select>
+                    </label>
                   </div>
                 </div>
-
-                <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-700 dark:bg-slate-800/35">
-                  <div className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white"><TargetIcon /> Copy To</div>
-                  <div className="grid gap-3">
-                    <div>
-                      <label className="mb-1.5 block text-xs font-semibold text-slate-500 dark:text-slate-400">Date</label>
-                      <input
-                        ref={copyTargetDateRef}
-                        type="date"
-                        value={copyForm.targetDate}
-                        onClick={() => openDatePicker(copyTargetDateRef)}
-                        onChange={(e) => setCopyForm((prev) => ({ ...prev, targetDate: e.target.value }))}
-                        className={`${commonInputClass} cursor-pointer [color-scheme:light] dark:[color-scheme:dark]`}
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1.5 block text-xs font-semibold text-slate-500 dark:text-slate-400">Period</label>
-                      <select value={copyForm.targetPeriod} onChange={(e) => setCopyForm((prev) => ({ ...prev, targetPeriod: e.target.value }))} className={commonInputClass}>
-                        {Array.from({ length: 10 }, (_, i) => i + 1).map((p) => <option key={p} value={p}>Period {p}</option>)}
-                      </select>
-                    </div>
-                  </div>
+                {copySessionState.error && <p className="text-sm text-rose-600 dark:text-rose-400">{copySessionState.error}</p>}
+                {!copySessionState.loading && copyForm.courseId && !copySessionState.error && !copySessionState.sessions.length && <p className="text-xs text-slate-500 dark:text-slate-400">No recorded attendance is available for this source course.</p>}
+                {copySameSession && copyForm.targetDate && <p className="text-xs text-amber-700 dark:text-amber-300">Choose a different target date, period or course.</p>}
+                <label className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl border border-slate-200 px-4 py-3 dark:border-slate-700"><div><div className="text-sm font-semibold text-slate-800 dark:text-slate-100">Replace existing target attendance</div><div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Only enable if you intend to overwrite a saved target period.</div></div><input type="checkbox" checked={copyForm.overwrite} onChange={e => updateCopyForm({ overwrite: e.target.checked })} className="h-5 w-5 shrink-0 accent-indigo-600"/></label>
+              </fieldset>
+              {copyPreview && <section ref={copyReviewRef} className="mt-5 space-y-3" aria-label="Attendance matching review">
+                <div className="flex items-center justify-between gap-2"><h4 className="text-sm font-bold text-slate-900 dark:text-white">Student matching summary</h4><span className="text-xs text-slate-500 dark:text-slate-400">{copyPreview.summary.targetTotal} target students</span></div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {[["Matched", copyPreview.summary.matched], ["Present matched", copyPreview.summary.matchedPresent], ["Absent matched", copyPreview.summary.matchedAbsent], ["Need decision", copyPreview.summary.unmatched]].map(([label, count]) => <div key={label} className="rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5 dark:border-slate-700 dark:bg-slate-800/40"><div className="text-xl font-bold tabular-nums text-slate-900 dark:text-white">{count}</div><div className="text-xs text-slate-500 dark:text-slate-400">{label}</div></div>)}
                 </div>
-              </div>
-
-              {copySessionState.error && <p className="text-sm text-rose-600 dark:text-rose-400">{copySessionState.error}</p>}
-              {!copySessionState.loading && copyForm.courseId && !copySessionState.error && !copySessionState.sessions.length && <p className="text-xs text-slate-500 dark:text-slate-400">No recorded attendance is available to copy from this course.</p>}
-              <label className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3 dark:border-slate-700 dark:bg-slate-800/35">
-                <div>
-                  <div className="text-sm font-semibold text-slate-800 dark:text-slate-100">Replace existing target attendance</div>
-                  <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">When enabled, an already saved target period is overwritten with the copied status.</div>
-                </div>
-                <input type="checkbox" checked={copyForm.overwrite} onChange={(e) => setCopyForm((prev) => ({ ...prev, overwrite: e.target.checked }))} className="h-5 w-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
-              </label>
-
-              {copyError && <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">{copyError}</div>}
+                {copyPreview.summary.sourceOnly > 0 && <p className="text-xs leading-5 text-slate-500 dark:text-slate-400">{copyPreview.summary.sourceOnly} source-only student(s) will be excluded because they are not enrolled in the target course.</p>}
+                {copyPreview.summary.targetExists && <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-200">This will replace the existing target attendance.</div>}
+                {copyPreview.summary.unmatched === 0 ? <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-200">All target students have a recorded status. Ready to copy.</div> : <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-700">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-700 dark:bg-slate-800/50"><div><h5 className="text-sm font-bold text-slate-900 dark:text-white">Manual attendance</h5><p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">No source status for these students · {copyPending} remaining</p></div><div className="flex gap-2"><button disabled={copyLoading} type="button" onClick={() => setCopyDecisions(Object.fromEntries(copyPreview.unmatched.map(({roll}) => [roll, true])))} className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 dark:border-slate-600 dark:text-emerald-300">All present</button><button disabled={copyLoading} type="button" onClick={() => setCopyDecisions(Object.fromEntries(copyPreview.unmatched.map(({roll}) => [roll, false])))} className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-rose-700 dark:border-slate-600 dark:text-rose-300">All absent</button></div></div>
+                  <div className="max-h-64 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">{copyPreview.unmatched.map(student => <div key={student.roll} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"><div className="min-w-0"><div className="break-words text-sm font-semibold text-slate-800 dark:text-slate-100">{student.name || "Student"}</div><div className="text-xs text-slate-500 dark:text-slate-400">Roll: {student.roll}</div></div><div className="flex shrink-0 gap-1 rounded-xl border border-slate-200 p-1 dark:border-slate-700" role="group" aria-label={`Attendance for ${student.roll}`}>{[true, false].map(present => <button key={String(present)} type="button" disabled={copyLoading} aria-pressed={copyDecisions[student.roll] === present} onClick={() => setCopyDecisions(prev => ({ ...prev, [student.roll]: present }))} className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${copyDecisions[student.roll] === present ? present ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200" : "bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200" : "text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"}`}>{present ? "Present" : "Absent"}</button>)}</div></div>)}</div>
+                </div>}
+              </section>}
+              {copyError && <div role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">{copyError}</div>}
             </div>
-
-            <div className="flex justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-4 dark:border-slate-800 dark:bg-slate-950/50">
-              <button type="button" onClick={closeCopyAttendance} disabled={copyLoading} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-60 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">Cancel</button>
-              <button type="submit" disabled={copyLoading || copySessionState.loading || !validCopySource || !copyForm.targetDate} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-60">{copyLoading ? "Copying..." : <><CopyIcon /> Copy Attendance</>}</button>
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-5 py-4 dark:border-slate-800 dark:bg-slate-950/50">
+              <span className="text-xs text-slate-500 dark:text-slate-400">{copyPreview ? `${copyPreview.summary.matchedPresent + copyPreview.unmatched.filter(s => copyDecisions[s.roll] === true).length} present · ${copyPreview.summary.matchedAbsent + copyPreview.unmatched.filter(s => copyDecisions[s.roll] === false).length} absent${copyPending ? ` · ${copyPending} pending` : ""}` : "Nothing is saved until you confirm."}</span>
+              <div className="flex gap-2"><button type="button" onClick={closeCopyAttendance} disabled={copyLoading} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 disabled:opacity-60 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200">Cancel</button><button type="submit" disabled={copyLoading || copySessionState.loading || !validCopySource || !targetCopyCourseId || !copyForm.targetDate || copySameSession || !!copyPending} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"><CopyIcon />{copyLoading ? copyPreview ? "Copying..." : "Checking..." : copyPreview ? "Confirm & Copy" : "Review Attendance"}</button></div>
             </div>
           </form>
         </div>
       )}
     </div>
   );
+}
+
+function copyCourseLabel(course) {
+  return `${course.code} – ${course.title} (Sec ${course.section || "—"}${course.intake ? ` · Intake ${course.intake}` : ""})${course.semester || course.year ? ` · ${[course.semester, course.year].filter(Boolean).join(" ")}` : ""}`;
 }
 
 function CalendarIcon() {
