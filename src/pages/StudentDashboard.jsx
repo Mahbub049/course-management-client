@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getAuthItem } from "../utils/authStorage";
 import { fetchStudentCourses } from "../services/studentService";
-import { fetchStudentAttendanceSheet } from "../services/attendanceService";
+import { fetchStudentAttendanceAlerts, getCachedStudentAttendanceAlerts } from "../services/attendanceService";
 import {
   fetchStudentSubmissionAssessments,
   getPublicFileUrl,
@@ -71,7 +71,7 @@ function StudentDashboard() {
   const studentName = getAuthItem("marksPortalName") || "Student";
   const studentRoll = getAuthItem("marksPortalUsername") || "—";
   const [pendingSubmissions, setPendingSubmissions] = useState([]);
-  const [attendanceAlerts, setAttendanceAlerts] = useState([]);
+  const [attendanceAlerts, setAttendanceAlerts] = useState(() => getCachedStudentAttendanceAlerts() || []);
   const [portalForms, setPortalForms] = useState([]);
   const [newTopics, setNewTopics] = useState([]);
   const [submissionsLoading, setSubmissionsLoading] = useState(true);
@@ -92,53 +92,15 @@ function StudentDashboard() {
   useEffect(() => {
     let active = true;
 
-    const loadAttendanceAlerts = async () => {
-      try {
-        const courses = await fetchStudentCourses();
-        if (!active) return;
-        const courseList = Array.isArray(courses) ? courses : [];
-        sessionStorage.setItem("studentCoursesCache", JSON.stringify(courseList));
-
-        // Keep requests in small batches; existing student attendance endpoint
-        // checks enrollment and returns an exact period-wise percentage.
-        const found = [];
-        const candidates = courseList.filter((course) => course?._id || course?.id);
-        for (let index = 0; index < candidates.length; index += 4) {
-          const batch = candidates.slice(index, index + 4);
-          const results = await Promise.allSettled(
-            batch.map((course) => fetchStudentAttendanceSheet(course._id || course.id))
-          );
-          if (!active) return;
-          results.forEach((result, resultIndex) => {
-            if (result.status !== "fulfilled") return;
-            const data = result.value || {};
-            const totalClasses = Number(data.totalClasses || 0);
-            const totalPresent = Number(data.totalPresent || 0);
-            if (!Number.isFinite(totalClasses) || totalClasses <= 0 || !Number.isFinite(totalPresent)) return;
-            const percentage = Math.min(100, Math.max(0, totalPresent / totalClasses * 100));
-            if (percentage >= 60) return;
-            const course = batch[resultIndex];
-            found.push({
-              id: String(course._id || course.id),
-              code: course.code || data.course?.code || "Course",
-              title: course.title || data.course?.title || "",
-              percentage,
-              totalPresent,
-              totalClasses,
-              isCritical: percentage < 50,
-            });
-          });
-        }
-        if (active) {
-          found.sort((a, b) => Number(b.isCritical) - Number(a.isCritical) || a.percentage - b.percentage);
-          setAttendanceAlerts(found);
-        }
-      } catch (error) {
+    fetchStudentAttendanceAlerts().then((items) => {
+      if (active) setAttendanceAlerts(items);
+    }).catch((error) => {
+      if (active) {
+        // Do not keep presenting an outdated warning if refresh fails.
+        setAttendanceAlerts([]);
         console.error("Could not check attendance alerts", error);
       }
-    };
-
-    loadAttendanceAlerts();
+    });
     return () => { active = false; };
   }, []);
 

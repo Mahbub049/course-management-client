@@ -1,5 +1,6 @@
 // client/src/services/attendanceService.js
 import api from "./api";
+import { getAuthItem } from "../utils/authStorage";
 
 // ---------------- TEACHER ----------------
 
@@ -60,3 +61,45 @@ export const copyAttendancePeriod = async (payload) => {
   const res = await api.post("/attendance/copy", payload);
   return res.data;
 };
+
+// Short-lived in-memory snapshot; never reuse it across authentication tokens.
+// Refresh on every dashboard visit, but share an already-running request.
+const ALERT_SNAPSHOT_TTL_MS = 30_000;
+let alertSession = null;
+
+function getAlertSession() {
+  const token = getAuthItem("marksPortalToken");
+  if (!token || getAuthItem("marksPortalRole") !== "student") {
+    alertSession = null;
+    return null;
+  }
+  if (alertSession?.token !== token) {
+    alertSession = { token, items: null, checkedAt: 0, pending: null };
+  }
+  return alertSession;
+}
+
+export function getCachedStudentAttendanceAlerts() {
+  const session = getAlertSession();
+  return session?.items && Date.now() - session.checkedAt < ALERT_SNAPSHOT_TTL_MS
+    ? session.items : null;
+}
+
+export function fetchStudentAttendanceAlerts() {
+  const session = getAlertSession();
+  if (!session) return Promise.reject(new Error("Student session required"));
+  if (session.pending) return session.pending;
+
+  session.pending = api.get("/attendance/student-alerts").then(({ data }) => {
+    if (!Array.isArray(data)) throw new Error("Invalid attendance alerts response");
+    if (getAlertSession() !== session) throw new Error("Student session changed");
+    session.items = data;
+    session.checkedAt = Date.now();
+    return data;
+  }).catch((error) => {
+    session.items = null;
+    session.checkedAt = 0;
+    throw error;
+  }).finally(() => { session.pending = null; });
+  return session.pending;
+}

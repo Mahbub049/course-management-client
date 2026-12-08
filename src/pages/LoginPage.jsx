@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { fetchStudentAttendanceAlerts } from "../services/attendanceService";
 import {
   loginRequest,
   validateSessionRequest,
@@ -26,6 +27,9 @@ function LoginPage() {
     if (role === "teacher") {
       navigate("/teacher/dashboard", { replace: true });
     } else if (role === "student") {
+      // Start the lightweight warning request before mounting the dashboard.
+      // The dashboard shares this request instead of making a duplicate call.
+      fetchStudentAttendanceAlerts().catch(() => {});
       navigate("/student/dashboard", { replace: true });
     } else {
       navigate("/login", { replace: true });
