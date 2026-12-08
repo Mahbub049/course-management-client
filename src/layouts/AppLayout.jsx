@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTheme } from "../context/ThemeContext";
 import { clearAuthData, getAuthItem } from "../utils/authStorage";
 import { Capacitor } from "@capacitor/core";
+import { STUDENT_FORMS_ENABLED } from "../constants/studentFeatures";
 
 function AppLayout() {
   const navigate = useNavigate();
@@ -103,7 +104,7 @@ const [userName, setUserName] = useState(() => getAuthItem("marksPortalName") ||
     { to: "/student/dashboard", label: "Dashboard", icon: <DashboardIcon /> },
     { to: "/student/marks", label: "Marks", icon: <BookIcon /> },
     { to: "/student/submissions", label: "Submissions", icon: <NotebookIcon /> },
-    { to: "/student/forms", label: "Forms", icon: <NotebookIcon /> },
+    ...(STUDENT_FORMS_ENABLED ? [{ to: "/student/forms", label: "Forms", icon: <NotebookIcon /> }] : []),
     { to: "/student/attendance", label: "Attendance", icon: <CalendarIcon /> },
     { to: "/student/counselling", label: "Counselling", icon: <CounsellingIcon /> },
     { to: "/student/issues", label: "Issues", icon: <AlertIcon /> },

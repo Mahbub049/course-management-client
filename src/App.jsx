@@ -33,6 +33,7 @@ import StudentAttendanceSheetPage from './pages/StudentAttendanceSheetPage.jsx';
 import { StudentCoursesPage } from './pages/StudentCoursesPage.jsx';
 import StudentSubmissionsPage from './pages/StudentSubmissionsPage.jsx';
 import StudentFormsPage from './pages/StudentFormsPage.jsx';
+import { STUDENT_FORMS_ENABLED } from './constants/studentFeatures.js';
 
 function App() {
   return (
@@ -63,7 +64,7 @@ function App() {
         <Route path="/student/courses" element={<Navigate to="/student/marks" replace />} />
         <Route path="/student/courses/:courseId" element={<StudentCoursePage />} />
         <Route path="/student/submissions" element={<StudentSubmissionsPage />} />
-        <Route path="/student/forms" element={<StudentFormsPage />} />
+        <Route path="/student/forms" element={STUDENT_FORMS_ENABLED ? <StudentFormsPage /> : <Navigate to="/student/dashboard" replace />} />
         <Route path="/student/issues" element={<StudentComplaintsPage />} />
         <Route
           path="/student/complaints"

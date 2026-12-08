@@ -12,6 +12,7 @@ import Swal from "sweetalert2";
 import SmartFileActions from "../components/SmartFileActions";
 import { fetchStudentPendingProjectSubmissions } from "../services/projectSubmissionService";
 import { listStudentForms, listUnreadFormTopics, markFormTopicsSeen } from "../services/portalFormService";
+import { STUDENT_FORMS_ENABLED } from "../constants/studentFeatures";
 
 const actionItems = [
   {
@@ -28,13 +29,13 @@ const actionItems = [
     accent: "amber",
     icon: <SubmissionIcon />,
   },
-  {
+  ...(STUDENT_FORMS_ENABLED ? [{
     title: "Forms",
     description: "Complete course forms, create groups and read teacher assignments.",
     route: "/student/forms",
     accent: "indigo",
     icon: <SubmissionIcon />,
-  },
+  }] : []),
   {
     title: "Attendance",
     description: "Check your class attendance records and overall attendance status.",
@@ -142,6 +143,7 @@ function StudentDashboard() {
   }, []);
 
   useEffect(() => {
+    if (!STUDENT_FORMS_ENABLED) return;
     let active = true;
     listStudentForms().then((forms) => {
       if (active) setPortalForms(Array.isArray(forms) ? forms : []);
@@ -152,6 +154,7 @@ function StudentDashboard() {
   // Server-backed one-time announcements: the panel is shown during this visit
   // and marked seen so it does not appear on the student's next login/device.
   useEffect(() => {
+    if (!STUDENT_FORMS_ENABLED) return;
     let mounted = true;
     listUnreadFormTopics().then(async (items) => {
       if (!mounted || !Array.isArray(items) || !items.length) return;
@@ -297,9 +300,9 @@ function StudentDashboard() {
           </div>
         </div>
 
-        {newTopics.length > 0 && <CompactTopicPanel items={newTopics} onOpen={(id) => navigate(`/student/forms?form=${encodeURIComponent(id)}`)} />}
+        {STUDENT_FORMS_ENABLED && newTopics.length > 0 && <CompactTopicPanel items={newTopics} onOpen={(id) => navigate(`/student/forms?form=${encodeURIComponent(id)}`)} />}
 
-        {pendingForms.length > 0 && <CompactFormsPanel items={pendingForms} onOpen={(id) => navigate(`/student/forms?form=${encodeURIComponent(id)}`)} onAll={() => navigate('/student/forms')} />}
+        {STUDENT_FORMS_ENABLED && pendingForms.length > 0 && <CompactFormsPanel items={pendingForms} onOpen={(id) => navigate(`/student/forms?form=${encodeURIComponent(id)}`)} onAll={() => navigate('/student/forms')} />}
 
         {attendanceAlerts.length > 0 && (
           <AttendanceRiskPanel
@@ -361,9 +364,9 @@ function StudentDashboard() {
           </div>
         </div>
 
-        {newTopics.length > 0 && <CompactTopicPanel items={newTopics} onOpen={(id) => navigate(`/student/forms?form=${encodeURIComponent(id)}`)} />}
+        {STUDENT_FORMS_ENABLED && newTopics.length > 0 && <CompactTopicPanel items={newTopics} onOpen={(id) => navigate(`/student/forms?form=${encodeURIComponent(id)}`)} />}
 
-        {pendingForms.length > 0 && <CompactFormsPanel items={pendingForms} onOpen={(id) => navigate(`/student/forms?form=${encodeURIComponent(id)}`)} onAll={() => navigate('/student/forms')} />}
+        {STUDENT_FORMS_ENABLED && pendingForms.length > 0 && <CompactFormsPanel items={pendingForms} onOpen={(id) => navigate(`/student/forms?form=${encodeURIComponent(id)}`)} onAll={() => navigate('/student/forms')} />}
 
         {attendanceAlerts.length > 0 && (
           <AttendanceRiskPanel

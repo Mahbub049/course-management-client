@@ -1209,7 +1209,7 @@ export default function TeacherComplaintsPage() {
                     Student application
                   </div>
                   <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm leading-6 text-slate-800 shadow-sm whitespace-pre-wrap dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200">
-                    {selected.message || "No message provided."}
+                    {selected.message || (selected.attachments?.length ? "Application submitted as attachment(s)." : "No message provided.")}
                   </div>
                 </div>
 
@@ -1222,7 +1222,7 @@ export default function TeacherComplaintsPage() {
                       {complaints.filter((c) => c.category === "attendance" && isSameStudentCourse(c, selected) && ["open", "in_review"].includes(c.status) && c._id !== selected._id).map((issue) => (
                         <div key={issue._id} className="rounded-xl border border-slate-200 bg-white p-3 text-xs dark:border-slate-700 dark:bg-slate-900">
                           <div className="font-semibold text-slate-800 dark:text-white">{attendanceIssueRefs(issue).map((ref) => `${ref.date} (P${ref.period})`).join(" · ")}</div>
-                          <p className="mt-1 whitespace-pre-wrap text-slate-600 dark:text-slate-300">{issue.message}</p>
+                          <p className="mt-1 whitespace-pre-wrap text-slate-600 dark:text-slate-300">{issue.message || (issue.attachments?.length ? "Application submitted as attachment(s)." : "No message provided.")}</p>
                           {!!issue.attachments?.length && <div className="mt-2 flex flex-wrap gap-2">
                             {issue.attachments.map((file, i) => <button key={i} type="button" disabled={!file.url} onClick={() => setPreviewFile(file)} className="rounded-lg border border-violet-200 px-3 py-1.5 text-xs font-semibold text-violet-700 dark:border-violet-500/30 dark:text-violet-300">View · {file.name}</button>)}
                           </div>}

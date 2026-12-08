@@ -295,6 +295,9 @@ export default function StudentComplaintsPage() {
     if (files.some((file) => !/\.(pdf|png|jpe?g|webp|gif|bmp|docx?)$/i.test(file.name))) {
       return setFormError("Only PDF, images, DOC and DOCX files are supported.");
     }
+    if (category === "attendance" && files.some((file) => file.size === 0)) {
+      return setFormError("Empty attachments are not supported.");
+    }
     if (files.some((file) => file.size > 10 * 1024 * 1024)) {
       return setFormError("Each attachment must be 10 MB or smaller.");
     }
@@ -324,8 +327,10 @@ export default function StudentComplaintsPage() {
       return setFormError("Select at least one absent attendance record.");
     }
 
-    if (!message.trim()) {
-      return setFormError("Please briefly explain the issue.");
+    if (!message.trim() && (category !== "attendance" || attachments.length === 0)) {
+      return setFormError(category === "attendance"
+        ? "Attach at least one supporting file or write an application."
+        : "Please briefly explain the issue.");
     }
 
     setSubmitting(true);
@@ -360,6 +365,30 @@ export default function StudentComplaintsPage() {
       setSubmitting(false);
     }
   };
+
+  const attachmentField = (
+    <Field
+      label="Supporting attachments"
+      hint={category === "attendance"
+        ? "Attach a document or write an application below (or both). PDF, images or Word (DOC/DOCX) · Max 5 files, 10 MB each."
+        : "Optional · PDF, images or Word (DOC/DOCX) · Max 5 files, 10 MB each."}
+    >
+      <input
+        type="file" multiple
+        accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.bmp,.doc,.docx"
+        onChange={handleFiles} className="field-control text-xs"
+      />
+      {attachments.length > 0 && <div className="mt-2 space-y-1.5">
+        {attachments.map((file, index) => (
+          <div key={`${file.name}-${index}`} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700">
+            <span className="min-w-0 truncate text-slate-700 dark:text-slate-200">{file.name} · {(file.size / 1024 / 1024).toFixed(2)} MB</span>
+            <button type="button" onClick={() => setAttachments((previous) => previous.filter((_, i) => i !== index))}
+              className="font-semibold text-rose-600">Remove</button>
+          </div>
+        ))}
+      </div>}
+    </Field>
+  );
 
   return (
     <div className="w-full space-y-5 pb-8">
@@ -657,14 +686,18 @@ export default function StudentComplaintsPage() {
                 </Field>
               ) : null}
 
+              {category === "attendance" && attachmentField}
+
               <Field
                 label={["general", "attendance"].includes(category) ? "Written application" : "Issue details"}
-                required
+                required={category !== "attendance" || attachments.length === 0}
                 hint={
                   category === "general"
                     ? "Write your application to the course teacher. Explain the request clearly."
                     : category === "attendance"
-                      ? "Write a complete application and attach supporting documents if available."
+                      ? attachments.length > 0
+                        ? "Optional — an attachment has been added. You may also write an application."
+                        : "Required if no attachment is added."
                       : "Explain the marks-related issue clearly."
                 }
               >
@@ -683,24 +716,7 @@ export default function StudentComplaintsPage() {
                 />
               </Field>
 
-              {["attendance", "general"].includes(category) && (
-                <Field label="Supporting attachments" hint="Optional · PDF, images or Word (DOC/DOCX) · Max 5 files, 10 MB each.">
-                  <input
-                    type="file" multiple
-                    accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.bmp,.doc,.docx"
-                    onChange={handleFiles} className="field-control text-xs"
-                  />
-                  {attachments.length > 0 && <div className="mt-2 space-y-1.5">
-                    {attachments.map((file, index) => (
-                      <div key={`${file.name}-${index}`} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700">
-                        <span className="min-w-0 truncate text-slate-700 dark:text-slate-200">{file.name} · {(file.size / 1024 / 1024).toFixed(2)} MB</span>
-                        <button type="button" onClick={() => setAttachments((previous) => previous.filter((_, i) => i !== index))}
-                          className="font-semibold text-rose-600">Remove</button>
-                      </div>
-                    ))}
-                  </div>}
-                </Field>
-              )}
+              {category === "general" && attachmentField}
 
               <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
                 <button
@@ -780,7 +796,7 @@ function IssueCard({ item }) {
       </div>
 
       <div className="mt-4 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm leading-6 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
-        {item.message}
+        {item.message || (item.attachments?.length ? "Application submitted as attachment(s)." : "No written application provided.")}
       </div>
 
       {!!item.attachments?.length && <div className="mt-3 flex flex-wrap gap-2">
