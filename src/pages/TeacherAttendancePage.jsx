@@ -14,6 +14,9 @@ import {
 import Swal from "sweetalert2";
 import AttendanceSessionDatePicker from "../components/AttendanceSessionDatePicker";
 import useAttendanceSessions from "../hooks/useAttendanceSessions";
+import { getMyRoutine } from "../services/routineService";
+import { getDhakaAttendanceTime, findCurrentAttendanceCourse } from "../utils/attendanceRoutine";
+import "./TeacherAttendancePage.css";
 
 const sortStudentsByRoll = (studentList = []) => {
   return [...studentList].sort((a, b) => {
@@ -60,6 +63,9 @@ const buildSemesterOptions = (courseList = []) => {
 
 export default function TeacherAttendancePage() {
   const dateInputRef = useRef(null);
+  const openedAt = useRef(new Date());
+  const manualSelection = useRef(false);
+  const [routineMatch, setRoutineMatch] = useState(null);
   const copyTargetDateRef = useRef(null);
   const copyReviewRef = useRef(null);
 
@@ -78,7 +84,7 @@ export default function TeacherAttendancePage() {
 
   const [form, setForm] = useState({
     courseId: "",
-    date: "",
+    date: getDhakaAttendanceTime(openedAt.current).date,
     period: 1,
     numClasses: 1,
     startPeriod: 1,
@@ -142,22 +148,27 @@ export default function TeacherAttendancePage() {
   };
 
   useEffect(() => {
-    async function loadCourses() {
-      setLoadingCourses(true);
-      setCourseError("");
-      try {
-        const data = await fetchTeacherCourses();
-        setCourses(data || []);
-      } catch (err) {
-        console.error(err);
-        setCourseError(
-          err?.response?.data?.message || "Failed to load your courses."
-        );
-      } finally {
-        setLoadingCourses(false);
-      }
-    }
-    loadCourses();
+    let active = true;
+    const courseRequest = fetchTeacherCourses();
+    // Start in parallel; routine loading must not delay manual course selection.
+    const routineRequest = getMyRoutine().catch(() => null);
+    courseRequest.then(data => {
+      if (!active) return;
+      setCourses(data || []);
+      setLoadingCourses(false);
+    }).catch(err => {
+      if (!active) return;
+      setCourseError(err?.response?.data?.message || "Failed to load your courses.");
+      setLoadingCourses(false);
+    });
+    Promise.all([courseRequest, routineRequest]).then(([data, routineData]) => {
+      if (!active || manualSelection.current) return;
+      const match = findCurrentAttendanceCourse(routineData?.routine, data, openedAt.current);
+      if (!match) return;
+      setForm(prev => manualSelection.current || prev.courseId ? prev : { ...prev, courseId: match.courseId });
+      setRoutineMatch(match);
+    }).catch(() => { /* Manual attendance remains available. */ });
+    return () => { active = false; };
   }, []);
 
   const archivedSemesterOptions = useMemo(
@@ -183,13 +194,16 @@ export default function TeacherAttendancePage() {
   );
 
   const changeMode = (nextMode) => {
+    if (nextMode === mode) return;
+    manualSelection.current = true;
+    setRoutineMatch(null);
     setMode(nextMode);
     setShowSheet(false);
     setStudents([]);
     setAttendance({});
     setStudentsError("");
     setArchiveSessionState(null);
-    setForm((prev) => ({ ...prev, courseId: "", date: "", period: nextMode === "update" || nextMode === "delete" ? "" : 1 }));
+    setForm((prev) => ({ ...prev, courseId: "", date: nextMode === "create" ? getDhakaAttendanceTime().date : "", period: nextMode === "update" || nextMode === "delete" ? "" : 1 }));
   };
 
   const openArchiveMode = async () => {
@@ -215,10 +229,12 @@ export default function TeacherAttendancePage() {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
+    manualSelection.current = true;
+    if (name === "courseId" || name === "date") setRoutineMatch(null);
     setForm((prev) => ({
       ...prev,
       [name]: value,
-      ...(name === "courseId" ? { date: "", period: isExistingMode ? "" : prev.period } : {}),
+      ...(name === "courseId" ? { date: mode === "create" ? prev.date : "", period: isExistingMode ? "" : prev.period } : {}),
     }));
     if (["courseId", "date", "period"].includes(name)) {
       resetSheet();
@@ -479,6 +495,7 @@ export default function TeacherAttendancePage() {
   };
 
   const openCopyAttendance = () => {
+    manualSelection.current = true;
     const fallbackCourses = mode === "archive" ? archivedCoursesForSemester : courses;
     const fallbackCourse = form.courseId || (fallbackCourses[0]?._id || fallbackCourses[0]?.id || "");
     const sourceIsLoaded = mode === "archive" && archiveSessionState === "existing";
@@ -653,34 +670,31 @@ export default function TeacherAttendancePage() {
     <div className="mx-auto ">
       <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950">
         {/* Compact premium header */}
-        <div className="border-b border-slate-200 bg-gradient-to-r from-indigo-50/80 via-white to-sky-50/80 px-4 py-4 sm:px-5 dark:border-slate-800 dark:from-indigo-950/20 dark:via-slate-950 dark:to-sky-950/20">
+        <div className="border-b border-slate-200 bg-gradient-to-r from-indigo-50/80 via-white to-sky-50/80 px-3 py-3 sm:px-5 sm:py-4 dark:border-slate-800 dark:from-indigo-950/20 dark:via-slate-950 dark:to-sky-950/20">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex min-w-0 items-center gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-sm">
                 <CalendarIcon />
               </div>
               <div className="min-w-0">
-                <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">Attendance Management</h1>
-                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Create, update, copy, remove, or add/correct archived period-wise attendance.</p>
+                <h1 className="text-base sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white">Attendance Management</h1>
+                <p className="mt-0.5 hidden text-xs text-slate-500 dark:text-slate-400 sm:block">Create, update, copy, remove, or add/correct archived period-wise attendance.</p>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full border border-slate-200 bg-white/80 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-300">{mode === "archive" ? `${archivedCourses.length} archived courses` : `${courses.length} courses`}</span>
-              {students.length > 0 && (
-                <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300">{students.length} students loaded</span>
-              )}
-            </div>
+            {students.length > 0 && (
+              <span className="self-start rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300">{students.length} students loaded</span>
+            )}
           </div>
         </div>
 
-        <div className="p-4 sm:p-5 lg:p-6">
+        <div className="p-3 sm:p-5 lg:p-6">
           {/* Mode Toggle */}
-          <div className="mb-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:gap-2">
+          <div className="attendance-mode-strip mb-3 flex gap-2 sm:mb-4 sm:flex-wrap" aria-label="Attendance actions">
             <button
               type="button"
               onClick={() => changeMode("create")}
-              className={`inline-flex min-w-0 items-center justify-center rounded-2xl px-2 py-2.5 text-xs font-semibold transition sm:px-5 sm:text-sm ${mode === "create"
+              className={`inline-flex shrink-0 whitespace-nowrap items-center justify-center rounded-2xl px-4 py-2.5 text-xs font-semibold transition sm:px-5 sm:text-sm ${mode === "create"
                 ? "bg-indigo-600 text-white shadow-lg shadow-indigo-600/20"
                 : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
                 }`}
@@ -692,7 +706,7 @@ export default function TeacherAttendancePage() {
             <button
               type="button"
               onClick={() => changeMode("update")}
-              className={`inline-flex min-w-0 items-center justify-center rounded-2xl px-2 py-2.5 text-xs font-semibold transition sm:px-5 sm:text-sm ${mode === "update"
+              className={`inline-flex shrink-0 whitespace-nowrap items-center justify-center rounded-2xl px-4 py-2.5 text-xs font-semibold transition sm:px-5 sm:text-sm ${mode === "update"
                 ? "bg-amber-500 text-white shadow-lg shadow-amber-500/20"
                 : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
                 }`}
@@ -704,7 +718,7 @@ export default function TeacherAttendancePage() {
             <button
               type="button"
               onClick={() => changeMode("delete")}
-              className={`inline-flex min-w-0 items-center justify-center rounded-2xl px-2 py-2.5 text-xs font-semibold transition sm:px-5 sm:text-sm ${mode === "delete"
+              className={`inline-flex shrink-0 whitespace-nowrap items-center justify-center rounded-2xl px-4 py-2.5 text-xs font-semibold transition sm:px-5 sm:text-sm ${mode === "delete"
                 ? "bg-rose-600 text-white shadow-lg shadow-rose-600/20"
                 : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
                 }`}
@@ -716,7 +730,7 @@ export default function TeacherAttendancePage() {
             <button
               type="button"
               onClick={openCopyAttendance}
-              className="inline-flex min-w-0 items-center justify-center gap-2 rounded-2xl border border-slate-300 bg-white px-2 py-2.5 text-xs font-semibold text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 sm:px-5 sm:text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-indigo-500/40 dark:hover:bg-indigo-500/10 dark:hover:text-indigo-300"
+              className="inline-flex shrink-0 whitespace-nowrap items-center justify-center gap-2 rounded-2xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 sm:px-5 sm:text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-indigo-500/40 dark:hover:bg-indigo-500/10 dark:hover:text-indigo-300"
             >
               <CopyIcon />
               <span className="sm:hidden">Copy</span>
@@ -726,7 +740,7 @@ export default function TeacherAttendancePage() {
             <button
               type="button"
               onClick={openArchiveMode}
-              className={`inline-flex min-w-0 items-center justify-center gap-2 rounded-2xl px-2 py-2.5 text-xs font-semibold transition sm:px-5 sm:text-sm ${mode === "archive"
+              className={`inline-flex shrink-0 whitespace-nowrap items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-semibold transition sm:px-5 sm:text-sm ${mode === "archive"
                 ? "bg-slate-800 text-white shadow-lg shadow-slate-800/20 dark:bg-slate-100 dark:text-slate-900"
                 : "border border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
                 }`}
@@ -738,7 +752,7 @@ export default function TeacherAttendancePage() {
           </div>
 
           {/* Form card */}
-          <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900/50">
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-3 sm:p-5 dark:border-slate-800 dark:bg-slate-900/50">
             {mode === "create" && (
               <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-4">
                 <div className="lg:col-span-2">
@@ -747,7 +761,7 @@ export default function TeacherAttendancePage() {
                   </label>
                   <select
                     value={entryMode}
-                    onChange={(e) => setEntryMode(e.target.value)}
+                    onChange={(e) => { manualSelection.current = true; setEntryMode(e.target.value); }}
                     className={commonInputClass}
                   >
                     <option value="single">Single Period (separately)</option>
@@ -892,12 +906,13 @@ export default function TeacherAttendancePage() {
                         key={courseId || `${c.code}-${c.section}-${i}`}
                         value={courseId}
                       >
-                        {c.code} – {c.title} (Sec {c.section})
+                        {c.code} – {c.title} ({c.intake ? `Intake ${c.intake} · ` : ""}Sec {c.section})
                       </option>
                     );
                   })}
                 </select>
               </div>
+
 
               <div className={mode === "archive" ? "lg:col-span-2" : "lg:col-span-3"}>
                 <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
@@ -918,9 +933,8 @@ export default function TeacherAttendancePage() {
                     name="date"
                     value={form.date}
                     onChange={handleChange}
-                    onClick={() => dateInputRef.current?.showPicker?.()}
-                    onFocus={() => dateInputRef.current?.showPicker?.()}
-                    className={`${commonInputClass} cursor-pointer`}
+                    onClick={() => openDatePicker(dateInputRef)}
+                    className={`${commonInputClass} cursor-pointer [color-scheme:light] dark:[color-scheme:dark]`}
                   />
                 )}
               </div>
@@ -966,6 +980,12 @@ export default function TeacherAttendancePage() {
                 </button>
               </div>
             </form>
+
+              {mode === "create" && routineMatch?.courseId === form.courseId && (
+                <div className="mt-3 text-xs font-medium text-indigo-700 dark:text-indigo-300" role="status">
+                  Selected from your routine · {routineMatch.slotLabel}{routineMatch.room ? ` · ${routineMatch.room}` : ""}
+                </div>
+              )}
 
             {isExistingMode && form.courseId && !editSessionState.loading && !editSessionState.error && (
               <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">

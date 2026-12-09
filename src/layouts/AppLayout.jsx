@@ -4,6 +4,8 @@ import { useTheme } from "../context/ThemeContext";
 import { clearAuthData, getAuthItem } from "../utils/authStorage";
 import { Capacitor } from "@capacitor/core";
 import { STUDENT_FORMS_ENABLED } from "../constants/studentFeatures";
+import { Dialog, DialogPanel, DialogBackdrop, DialogTitle } from "@headlessui/react";
+import "./AppLayout.css";
 
 function AppLayout() {
   const navigate = useNavigate();
@@ -57,13 +59,13 @@ const [userName, setUserName] = useState(() => getAuthItem("marksPortalName") ||
     setMobileOpen(false);
   }, [location.pathname]);
 
+
   useEffect(() => {
-    const onKeyDown = (e) => {
-      if (e.key === "Escape") setMobileOpen(false);
-    };
-    if (mobileOpen) window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mobileOpen]);
+    const desktop = window.matchMedia("(min-width: 768px)");
+    const closeOnDesktop = event => { if (event.matches) setMobileOpen(false); };
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, []);
 
   useEffect(() => {
     localStorage.setItem("marksPortalSidebarCollapsed", String(collapsed));
@@ -126,7 +128,7 @@ const [userName, setUserName] = useState(() => getAuthItem("marksPortalName") ||
   const pageTitle = useMemo(() => {
     if (location.pathname.startsWith("/change-password")) return "Account";
     if (role === "student" && location.pathname.startsWith("/student/courses/")) return "Marks";
-    const found = links.find((l) => location.pathname.startsWith(l.to));
+    const found = links.find((l) => location.pathname === l.to || location.pathname.startsWith(`${l.to}/`));
     return found?.label || portalBrandName;
   }, [location.pathname, links, portalBrandName, role]);
 
@@ -145,182 +147,6 @@ const [userName, setUserName] = useState(() => getAuthItem("marksPortalName") ||
     else navigate(role === "student" ? "/student/dashboard" : "/teacher/dashboard", { replace: true });
   };
 
-  const SidebarContent = ({ isMobile = false, collapsed = false }) => (
-    <div className="flex h-full flex-col">
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-r from-violet-100 via-fuchsia-50 to-sky-100 dark:from-violet-500/10 dark:via-fuchsia-500/5 dark:to-sky-500/10" />
-
-      <div
-        className={[
-          "relative border-b border-slate-200/80 px-4 pb-4 pt-5 dark:border-slate-800",
-          collapsed && !isMobile ? "px-3" : "sm:px-5",
-        ].join(" ")}
-      >
-        <div
-          className={[
-            "flex gap-3",
-            collapsed && !isMobile
-              ? "flex-col items-center"
-              : "items-center",
-          ].join(" ")}
-        >
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-slate-900 text-white shadow-sm dark:bg-violet-600">
-            <CapIcon />
-          </div>
-          {!(collapsed && !isMobile) && (
-            <div className="min-w-0">
-              <div className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-                Course Management
-              </div>
-              <div className="truncate text-xs text-slate-500 dark:text-slate-400">
-                {portalBrandName}
-              </div>
-            </div>
-          )}
-
-          {isMobile && (
-            <button
-              onClick={() => setMobileOpen(false)}
-              className="ml-auto inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-              aria-label="Close menu"
-              type="button"
-            >
-              <XIcon />
-            </button>
-          )}
-
-          {!isMobile && (
-            <button
-              onClick={() => setCollapsed((v) => !v)}
-              className={[
-                "hidden h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 md:inline-flex",
-                collapsed && !isMobile ? "ml-0" : "ml-auto",
-              ].join(" ")}
-              title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              type="button"
-            >
-              <span className="text-lg leading-none">{collapsed ? "»" : "«"}</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      <nav className="relative flex-1 space-y-1 overflow-y-auto px-3 py-4">
-        {links.map((link) => (
-          <NavLink
-            key={link.to}
-            to={link.to}
-            className={({ isActive }) =>
-              [
-                "group relative flex rounded-2xl text-sm font-semibold transition-all duration-200",
-                collapsed && !isMobile
-                  ? "justify-center px-2 py-2.5"
-                  : "items-center gap-3 px-3 py-3",
-                isActive
-                  ? "bg-violet-50 text-violet-700 dark:bg-violet-500/10 dark:text-violet-300"
-                  : "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/70",
-              ].join(" ")
-            }
-          >
-            {({ isActive }) => (
-              <>
-                <span
-                  className={[
-                    "absolute left-0 top-1/2 h-7 w-1 -translate-y-1/2 rounded-r-full transition",
-                    isActive ? "bg-violet-600" : "bg-transparent",
-                  ].join(" ")}
-                />
-
-                <span
-                  className={[
-                    "flex h-10 w-10 items-center justify-center rounded-xl border transition",
-                    isActive
-                      ? "border-violet-200 bg-white text-violet-700 dark:border-violet-500/20 dark:bg-slate-800 dark:text-violet-300"
-                      : "border-slate-200 bg-slate-50 text-slate-700 group-hover:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:group-hover:bg-slate-700",
-                  ].join(" ")}
-                >
-                  {link.icon}
-                </span>
-
-                {!(collapsed && !isMobile) && (
-                  <span className="flex-1 truncate">{link.label}</span>
-                )}
-
-                {!(collapsed && !isMobile) && (
-                  <span
-                    className={[
-                      "text-slate-400 transition dark:text-slate-500",
-                      isActive ? "opacity-100" : "opacity-0 group-hover:opacity-100",
-                    ].join(" ")}
-                  >
-                    <ArrowIcon />
-                  </span>
-                )}
-              </>
-            )}
-          </NavLink>
-        ))}
-      </nav>
-
-      {role && (
-      <div className="relative border-t border-slate-200/80 p-4 dark:border-slate-800">
-        <div
-          className={[
-            "rounded-3xl border border-slate-200 bg-white/90 p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900/90",
-            collapsed && !isMobile
-              ? "flex flex-col items-center rounded-2xl p-2"
-              : "",
-          ].join(" ")}
-        >
-          <button
-            type="button"
-            onClick={() => navigate("/change-password")}
-            title="Manage account"
-            className={[
-              "flex w-full items-center gap-3 rounded-2xl text-left transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-violet-500/20 dark:hover:bg-slate-800/70",
-              collapsed && !isMobile ? "p-0" : "p-1",
-              collapsed && !isMobile ? "justify-center" : "",
-            ].join(" ")}
-          >
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800">
-              {profileImage ? (
-                <img
-                  src={profileImage}
-                  alt="User"
-                  className="h-full w-full shrink-0 object-cover"
-                />
-              ) : (
-                <UserCircleIcon />
-              )}
-            </div>
-
-            {!(collapsed && !isMobile) && (
-              <div className="min-w-0">
-                <div className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-                  {userName || "User"}
-                </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">
-                  {role === "teacher" ? "Teacher Account" : "Student Account"}
-                </div>
-              </div>
-            )}
-          </button>
-
-          <button
-            onClick={handleLogout}
-            title="Sign out"
-            aria-label="Sign out"
-            className={`mt-3 inline-flex w-full items-center justify-center gap-2 rounded-2xl border px-3 py-2.5 text-xs font-semibold transition ${role === "student" ? "border-rose-500/30 bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 dark:text-rose-300" : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"}`}
-            type="button"
-          >
-            <LogoutIcon />
-            {(isMobile || !collapsed) && <span>Sign out</span>}
-          </button>
-        </div>
-      </div>
-      )}
-
-    </div>
-  );
 
   return (
     <div className="h-screen overflow-hidden bg-slate-100 text-slate-900 transition-colors duration-300 dark:bg-[#020617] dark:text-slate-100">
@@ -328,41 +154,22 @@ const [userName, setUserName] = useState(() => getAuthItem("marksPortalName") ||
         {(role === "teacher" || role === "student") && (
           <aside
             className={[
-              "sticky left-0 top-0 hidden h-screen shrink-0 overflow-hidden border-r border-slate-200/80 bg-white/90 backdrop-blur-sm transition-all duration-300 dark:border-slate-800 dark:bg-slate-950/80 md:flex md:flex-col",
-              collapsed ? "md:w-20" : "md:w-72",
+              "portal-sidebar-desktop hidden shrink-0 md:flex md:flex-col",
+              collapsed ? "is-collapsed" : "",
             ].join(" ")}
           >
-            <SidebarContent collapsed={collapsed} />
+            <SidebarContent collapsed={collapsed} links={links} role={role} userName={userName} profileImage={profileImage} portalBrandName={portalBrandName} onToggle={() => setCollapsed(v => !v)} onAccount={() => navigate("/change-password")} onLogout={handleLogout} />
           </aside>
         )}
 
         {(role === "teacher" || role === "student") && (
-          <div
-            className={[
-              "fixed inset-0 z-50 md:hidden transition",
-              mobileOpen ? "pointer-events-auto" : "pointer-events-none",
-            ].join(" ")}
-            aria-hidden={!mobileOpen}
-          >
-            <button
-              className={[
-                "absolute inset-0 bg-slate-900/50 transition-opacity duration-300",
-                mobileOpen ? "opacity-100" : "opacity-0",
-              ].join(" ")}
-              onClick={() => setMobileOpen(false)}
-              aria-label="Close overlay"
-              type="button"
-            />
-
-            <div
-              className={[
-                "absolute left-0 top-0 h-full w-[86%] max-w-xs border-r border-slate-200 bg-white shadow-xl transition-transform duration-300 ease-out dark:border-slate-800 dark:bg-slate-950",
-                mobileOpen ? "translate-x-0" : "-translate-x-full",
-              ].join(" ")}
-            >
-              <SidebarContent isMobile />
-            </div>
-          </div>
+          <Dialog open={mobileOpen} onClose={setMobileOpen} className="relative z-50 md:hidden">
+            <DialogBackdrop transition className="portal-sidebar-backdrop fixed inset-0" />
+            <DialogPanel transition className="portal-sidebar-mobile fixed inset-y-0 left-0">
+              <DialogTitle className="sr-only">Navigation menu</DialogTitle>
+              <SidebarContent isMobile links={links} role={role} userName={userName} profileImage={profileImage} portalBrandName={portalBrandName} onToggle={() => setMobileOpen(false)} onAccount={() => { setMobileOpen(false); navigate("/change-password"); }} onLogout={handleLogout} onNavigate={() => setMobileOpen(false)} />
+            </DialogPanel>
+          </Dialog>
         )}
 
         <div className="flex h-screen min-w-0 flex-1 flex-col overflow-hidden">
@@ -478,6 +285,50 @@ const [userName, setUserName] = useState(() => getAuthItem("marksPortalName") ||
 export default AppLayout;
 
 /* ---------------- Icons ---------------- */
+
+// Defined outside AppLayout so navigation and collapse never remount the sidebar.
+function SidebarContent({ isMobile = false, collapsed = false, links, role, userName, profileImage, portalBrandName, onToggle, onAccount, onLogout, onNavigate }) {
+  return (
+    <div className={`portal-sidebar ${collapsed ? "is-collapsed" : ""} ${isMobile ? "is-mobile" : ""}`}>
+      <div className="portal-sidebar-header">
+        <div className="portal-sidebar-brand-icon"><CapIcon /></div>
+        <div className="portal-sidebar-brand portal-sidebar-label">
+          <strong>Course Management</strong><small>{portalBrandName}</small>
+        </div>
+        <button type="button" className="portal-sidebar-control portal-sidebar-toggle" onClick={onToggle}
+          title={isMobile ? "Close menu" : collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-label={isMobile ? "Close menu" : collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-expanded={isMobile ? undefined : !collapsed}>
+          {isMobile ? <XIcon /> : <SidebarToggleIcon collapsed={collapsed} />}
+        </button>
+      </div>
+      <nav className="portal-sidebar-nav" aria-label="Main navigation">
+        <div className="portal-sidebar-section portal-sidebar-label">Workspace</div>
+        {links.map(link => (
+          <NavLink key={link.to} to={link.to} onClick={onNavigate} title={collapsed ? link.label : undefined} aria-label={link.label}
+            className={({ isActive }) => `portal-sidebar-link${isActive ? " is-active" : ""}`}>
+            <span className="portal-sidebar-nav-icon" aria-hidden="true">{link.icon}</span>
+            <span className="portal-sidebar-link-label portal-sidebar-label">{link.label}</span>
+            <span className="portal-sidebar-arrow portal-sidebar-label" aria-hidden="true"><ArrowIcon /></span>
+          </NavLink>
+        ))}
+      </nav>
+      {role && <div className="portal-sidebar-footer">
+        <div className="portal-sidebar-account">
+          <button type="button" className="portal-sidebar-profile" title="Manage account" aria-label={`Manage account: ${userName || "User"}`} onClick={onAccount}>
+            <span className="portal-sidebar-avatar">{profileImage ? <img src={profileImage} alt="" /> : <UserCircleIcon />}</span>
+            <span className="portal-sidebar-profile-text portal-sidebar-label"><strong>{userName || "User"}</strong><small>{role === "teacher" ? "Teacher" : "Student"} account</small></span>
+          </button>
+          <button type="button" className="portal-sidebar-control portal-sidebar-logout" onClick={onLogout} title="Sign out" aria-label="Sign out"><LogoutIcon /></button>
+        </div>
+      </div>}
+    </div>
+  );
+}
+
+function SidebarToggleIcon({ collapsed }) {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/><path d={collapsed ? "m13 9 3 3-3 3" : "m16 9-3 3 3 3"}/></svg>;
+}
 
 function ArrowIcon() {
   return (

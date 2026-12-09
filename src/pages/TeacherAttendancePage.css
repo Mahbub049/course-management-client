@@ -1,0 +1,11 @@
+@media (max-width: 639px) {
+  .attendance-mode-strip {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    padding: 2px 1px 6px;
+    scroll-padding-inline: 1px;
+  }
+  .attendance-mode-strip::-webkit-scrollbar { display: none; }
+}

@@ -1,0 +1,18 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { getDhakaAttendanceTime, findCurrentAttendanceCourse } from '../src/utils/attendanceRoutine.js';
+const at = iso => new Date(iso);
+const a = { _id:'a',code:'CSE431',intake:'49',section:'1',semester:'Fall',year:2026 };
+const b = {...a,_id:'b',section:'2'};
+const classEntry = (course=a) => ({type:'CLASS',courseId:course._id,courseCode:course.code,intake:course.intake,section:course.section,room:'B2-910'});
+const wed = {'day_0815_0945':classEntry(a),'day_0945_1115':classEntry(b),'day_1115_1245':{type:'CH'}};
+const routine = {semester:'Fall',year:2026,workingDays:['Wed','Fri'],entries:{Wed:wed,Fri:{'eve_0915_1030':classEntry(b),'day_0815_0945':classEntry(a)}}};
+const find = (iso, r=routine, courses=[a,b]) => findCurrentAttendanceCourse(r,courses,at(iso));
+test('Dhaka date rollover and midnight',()=>assert.deepEqual(getDhakaAttendanceTime(at('2026-12-08T18:00:00Z')),{date:'2026-12-09',day:'Wed',minutes:0}));
+test('class start and exact section',()=>assert.equal(find('2026-12-09T02:15:00Z')?.courseId,'a'));
+test('next class selected at boundary',()=>assert.equal(find('2026-12-09T03:45:00Z')?.courseId,'b'));
+test('outside class, counselling and lunch do not select',()=>{for(const iso of ['2026-12-09T02:14:00Z','2026-12-09T05:15:00Z','2026-12-09T06:50:00Z','2026-12-09T16:00:00Z']) assert.equal(find(iso),null)});
+test('Friday evening timetable only',()=>{assert.equal(find('2026-12-11T02:30:00Z'),null);assert.equal(find('2026-12-11T03:15:00Z')?.courseId,'b')});
+test('non-working day and missing routine',()=>{assert.equal(find('2026-12-10T02:20:00Z'),null);assert.equal(find('2026-12-09T02:20:00Z',null),null)});
+test('archived, wrong term, and wrong section not selected',()=>{for(const courses of [[{...a,archived:true},b],[{...a,year:2025},b],[b]]) assert.equal(find('2026-12-09T02:20:00Z',routine,courses),null)});
+test('legacy full snapshot can resolve unique course only',()=>{const r={...routine,entries:{Wed:{'day_0815_0945':{...classEntry(a),courseId:''}}}};assert.equal(find('2026-12-09T02:20:00Z',r)?.courseId,'a');assert.equal(find('2026-12-09T02:20:00Z',r,[a,{...a,_id:'duplicate'}]),null)});
