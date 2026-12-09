@@ -20,7 +20,7 @@ export async function saveCourseFileSelection(courseId, payload) {
   return data;
 }
 
-export async function uploadCourseFileDocuments(courseId, itemKey, files, metadata = []) {
+export async function uploadCourseFileDocuments(courseId, itemKey, files, metadata = [], onUploadProgress) {
   const form = new FormData();
   form.append("itemKey", itemKey);
   (files || []).forEach((file) => form.append("files", file));
@@ -28,6 +28,7 @@ export async function uploadCourseFileDocuments(courseId, itemKey, files, metada
   const { data } = await api.post(`/courses/${courseId}/course-file/documents`, form, {
     headers: { "Content-Type": "multipart/form-data" },
     timeout: 180000,
+    onUploadProgress,
   });
   return data;
 }

@@ -1,0 +1,9 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mergeCourseFileDocuments } from '../src/utils/courseFileDocumentState.js';
+const state={course:{id:'c1',section:'3'},config:{selections:[{included:true}],sections:[{section:'3'}]},suggestions:{groups:{}},autoSources:{attendanceReady:true},documents:[{id:'existing',itemKey:'outline'},{id:'sibling',itemKey:'attendance',linkedFromSibling:true}]};
+test('upload updates only documents, preserving suggestions, configuration and attendance',()=>{const next=mergeCourseFileDocuments(state,'c1',[{_id:'new',itemKey:'outline',originalFileName:'outline.pdf'}]);assert.equal(next.documents.length,3);const doc=next.documents.find(d=>d.id==='new');assert.equal(doc.section,'3');assert.equal(doc.sourceCourseId,'c1');assert.equal(doc.linkedFromSibling,false);assert.equal(next.config,state.config);assert.equal(next.suggestions,state.suggestions);assert.equal(next.autoSources,state.autoSources);assert.equal(state.documents.length,2);});
+test('import same server document twice is idempotent',()=>{const doc={_id:'imported',itemKey:'lab_report'};let next=mergeCourseFileDocuments(state,'c1',doc);next=mergeCourseFileDocuments(next,'c1',doc);assert.equal(next.documents.filter(d=>d.id==='imported').length,1);});
+test('replacement removes only explicitly confirmed deleted records',()=>{const next=mergeCourseFileDocuments(state,'c1',[{_id:'replacement',itemKey:'outline'}],['existing']);assert.equal(next.documents.length,2);assert.ok(next.documents.some(d=>d.id==='sibling'));assert.ok(next.documents.some(d=>d.id==='replacement'));});
+test('stale response cannot update another course',()=>assert.equal(mergeCourseFileDocuments(state,'c2',[{_id:'foreign'}]),state));
+test('explicit uploaded section is preserved',()=>{const next=mergeCourseFileDocuments(state,'c1',{_id:'other',itemKey:'attendance',section:'5'});assert.equal(next.documents.find(d=>d.id==='other').section,'5');});

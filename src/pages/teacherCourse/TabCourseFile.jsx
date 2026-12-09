@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Swal from "sweetalert2";
 import { saveAs } from "file-saver";
 import ZipArchiveViewer from "../../components/ZipArchiveViewer";
+import "./TabCourseFile.css";
+import { mergeCourseFileDocuments } from "../../utils/courseFileDocumentState";
 
 import {
   convertCourseFileOfficeToPdf,
@@ -101,7 +103,7 @@ function statusForItem(item, state) {
       const suggestions = scopeSuggestionsForItem(item.key, state);
       const suggestion = suggestions[0];
       const includedBands = new Set((state?.config?.selections || [])
-        .filter((row) => row.scopeKey === suggestion?.scopeKey && row.included === true)
+        .filter((row) => row.scopeKey === suggestion?.scopeKey && row.included === true && suggestion?.allCandidates?.some((candidate) => String(candidate.studentId) === String(row.studentId)))
         .map((row) => row.band));
       if (ALL_BANDS.every((band) => includedBands.has(band))) return { status: "Completed", detail: "Excellent, mediocre and poor scripts confirmed" };
       if (includedBands.size) return { status: "Partial", detail: `${includedBands.size}/3 scripts confirmed` };
@@ -188,6 +190,11 @@ export default function TabCourseFile({ courseId, course }) {
   const [state, setState] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [activity, setActivity] = useState("");
+  const [filter, setFilter] = useState("All");
+  const [query, setQuery] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const loadGeneration = useRef(0);
   const [setupEditing, setSetupEditing] = useState(false);
   const [sectionCount, setSectionCount] = useState(1);
   const [sectionRows, setSectionRows] = useState([]);
@@ -237,62 +244,72 @@ export default function TabCourseFile({ courseId, course }) {
     } finally { setViewLoading(false); }
   };
 
-  const load = async () => {
-    setLoading(true);
+  const load = async (initial = true) => {
+    const generation = ++loadGeneration.current;
+    if (initial) { setLoading(true); setLoadError(""); }
     try {
       const data = await fetchCourseFileState(courseId);
-      let resolvedData = data;
-      // Verify the same Attendance Sheet endpoint used by the attendance page
-      // for EVERY linked section. This also supports old/legacy attendance rows.
+      if (generation !== loadGeneration.current) return;
+      setState(data);
+      if (data?.config?.sections?.length) {
+        setSectionRows(data.config.sections.map((row) => ({ section: String(row.section || ""), shortCode: String(row.shortCode || "") })));
+        setSectionCount(data.config.sections.length);
+      } else prepareDefaultSections(1, data);
+      const mappingsWereSaved = data?.config?.labMappingsInitialized === true;
+      setLabMappings({
+        labReportAssessmentIds: (mappingsWereSaved ? data?.config?.labReportAssessmentIds || [] : data?.suggestions?.defaults?.labReportAssessmentIds || []).map(String),
+        continuousLabAssessmentIds: (mappingsWereSaved ? data?.config?.continuousLabAssessmentIds || [] : data?.suggestions?.defaults?.continuousLabAssessmentIds || []).map(String),
+        projectReportAssessmentIds: (mappingsWereSaved ? data?.config?.projectReportAssessmentIds || [] : data?.suggestions?.defaults?.projectReportAssessmentIds || []).map(String),
+      });
+      // The state endpoint already supplies readiness. Probe only unresolved
+      // legacy sections, after rendering, never block the document workspace.
       if (data?.eligible && String(data?.course?.courseType || "theory").toLowerCase() !== "lab") {
-        const sources = automaticSectionRows(data);
-        const probed = await Promise.all(sources.map(async (source) => {
+        const unresolved = automaticSectionRows(data).filter((source) => !source.attendanceReady);
+        if (unresolved.length) Promise.all(unresolved.map(async (source) => {
           try {
             const sheet = await fetchAttendanceSheet(source.courseId);
             const count = Array.isArray(sheet?.sessions) ? sheet.sessions.length : 0;
-            return count > 0 ? {
-              ...source,
-              attendanceReady: true,
-              attendanceRecordCount: Math.max(Number(source.attendanceRecordCount || 0), count),
-            } : source;
-          } catch (error) {
-            console.warn(`Course-file attendance probe failed for section ${source.section}`, error);
-            return source;
-          }
-        }));
-        const owner = probed.find((row) => row.isOwner) || {};
-        resolvedData = {
-          ...data,
-          autoSources: {
-            ...(data.autoSources || {}),
-            sections: probed,
-            attendanceReady: owner.attendanceReady === true,
-            attendanceRecordCount: Number(owner.attendanceRecordCount || 0),
-          },
-        };
+            return count ? { ...source, attendanceReady: true, attendanceRecordCount: count } : null;
+          } catch { return null; }
+        })).then((results) => {
+          if (generation !== loadGeneration.current) return;
+          const updates = new Map(results.filter(Boolean).map((row) => [String(row.courseId), row]));
+          if (!updates.size) return;
+          setState((prev) => {
+            if (!prev || String(prev.course?.id) !== String(courseId)) return prev;
+            const sections = automaticSectionRows(prev).map((row) => updates.get(String(row.courseId)) || row);
+            const owner = sections.find((row) => row.isOwner) || {};
+            return { ...prev, autoSources: { ...prev.autoSources, sections, attendanceReady: owner.attendanceReady === true, attendanceRecordCount: Number(owner.attendanceRecordCount || 0) } };
+          });
+        });
       }
-      setState(resolvedData);
-      if (resolvedData?.config?.sections?.length) {
-        setSectionRows(resolvedData.config.sections.map((row) => ({ section: String(row.section || ""), shortCode: String(row.shortCode || "") })));
-        setSectionCount(resolvedData.config.sections.length);
-      } else {
-        prepareDefaultSections(1, resolvedData);
-      }
-      const mappingsWereSaved = resolvedData?.config?.labMappingsInitialized === true;
-      setLabMappings({
-        labReportAssessmentIds: (mappingsWereSaved ? resolvedData?.config?.labReportAssessmentIds || [] : resolvedData?.suggestions?.defaults?.labReportAssessmentIds || []).map(String),
-        continuousLabAssessmentIds: (mappingsWereSaved ? resolvedData?.config?.continuousLabAssessmentIds || [] : resolvedData?.suggestions?.defaults?.continuousLabAssessmentIds || []).map(String),
-        projectReportAssessmentIds: (mappingsWereSaved ? resolvedData?.config?.projectReportAssessmentIds || [] : resolvedData?.suggestions?.defaults?.projectReportAssessmentIds || []).map(String),
-      });
     } catch (error) {
-      console.error(error);
-      Swal.fire("Could not load Course File", error?.response?.data?.message || error.message, "error");
+      if (generation !== loadGeneration.current) return;
+      if (initial) setLoadError(error?.response?.data?.message || error.message || "Unable to load course file.");
+      else Swal.fire("Could not refresh Course File", error?.response?.data?.message || error.message, "error");
     } finally {
-      setLoading(false);
+      if (generation === loadGeneration.current && initial) setLoading(false);
     }
   };
 
-  useEffect(() => { load(); }, [courseId]);
+  useEffect(() => { setState(null); setFilter("All"); setQuery(""); load(); return () => { loadGeneration.current += 1; }; }, [courseId]);
+
+  // Every document mutation returns the persisted record. Merge it into the
+  // current section immediately instead of downloading the full workspace.
+  const mergeDocuments = (rows, removedIds = []) => {
+    setState((prev) => mergeCourseFileDocuments(prev, courseId, rows, removedIds));
+  };
+
+  const uploadAndMerge = async (itemKey, files, metadata) => {
+    const rows = await uploadCourseFileDocuments(courseId, itemKey, files, metadata, (event) => {
+      if (event.total > 0) {
+        const percent = Math.min(100, Math.round(event.loaded / event.total * 100));
+        setActivity(percent === 100 ? "Saving documents…" : `Uploading · ${percent}%`);
+      }
+    });
+    mergeDocuments(rows);
+    return rows;
+  };
 
   const prepareDefaultSections = (count, source = state) => {
     const n = Math.max(1, Math.min(30, Number(count) || 1));
@@ -351,11 +368,11 @@ export default function TabCourseFile({ courseId, course }) {
     try {
       await saveCourseFileSetup(courseId, sectionRows);
       setSetupEditing(false);
-      await load();
-      Swal.fire({ icon: "success", title: "Course-file sections saved", timer: 1300, showConfirmButton: false });
+      await load(false);
+      Swal.fire({ toast: true, position: "top-end", icon: "success", title: "Course-file sections saved", timer: 1300, showConfirmButton: false });
     } catch (error) {
       Swal.fire("Could not save", error?.response?.data?.message || error.message, "error");
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setActivity(""); }
   };
 
   const startGenericUpload = (itemKey, options = {}) => {
@@ -388,6 +405,7 @@ export default function TabCourseFile({ courseId, course }) {
     if (!files.length || !request) return;
 
     setBusy(true);
+    setActivity("Preparing files…");
     try {
       const metadata = [];
       if (request.sectioned) {
@@ -410,15 +428,21 @@ export default function TabCourseFile({ courseId, course }) {
         : request.replaceScopeKey
           ? (state?.documents || []).filter((doc) => doc.itemKey === request.itemKey && String(doc.scopeKey || "") === String(request.scopeKey || "") && (!request.section || String(doc.section || "") === String(request.section || "")))
           : [];
-      await uploadCourseFileDocuments(courseId, request.itemKey, files, metadata);
-      for (const previous of previousDocs) {
-        await deleteCourseFileDocument(courseId, previous.id || previous._id).catch(() => {});
+      await uploadAndMerge(request.itemKey, files, metadata);
+      const failed = [];
+      for (const previous of previousDocs.filter((doc) => !doc.linkedFromSibling)) {
+        const id = previous.id || previous._id;
+        try { await deleteCourseFileDocument(courseId, id); mergeDocuments([], [id]); }
+        catch { failed.push(previous.originalFileName); }
       }
-      await load();
-      Swal.fire({ icon: "success", title: `${files.length} file${files.length === 1 ? "" : "s"} uploaded`, timer: 1200, showConfirmButton: false });
+      if (failed.length) {
+        Swal.fire("New files saved", "Some old files could not be removed. Remove them manually from Attached Documents.", "warning");
+        return;
+      }
+      Swal.fire({ toast: true, position: "top-end", icon: "success", title: `${files.length} file${files.length === 1 ? "" : "s"} uploaded`, timer: 1200, showConfirmButton: false });
     } catch (error) {
       Swal.fire("Upload failed", error?.response?.data?.message || error.message, "error");
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setActivity(""); }
   };
 
   const handleSampleFile = async (event, itemKey, suggestion, band, candidate) => {
@@ -427,7 +451,7 @@ export default function TabCourseFile({ courseId, course }) {
     if (!file || !candidate) return;
     setBusy(true);
     try {
-      await uploadCourseFileDocuments(courseId, itemKey, [file], [{
+      await uploadAndMerge(itemKey, [file], [{
         section: String(state?.course?.section || ""),
         facultyShortCode: state?.teacher?.shortCode || "",
         assessmentId: suggestion.assessmentId || "",
@@ -439,15 +463,16 @@ export default function TabCourseFile({ courseId, course }) {
         label: `${BAND_LABEL[band]} - ${suggestion.title}`,
         includeInCombined: true,
       }]);
-      await load();
     } catch (error) {
       Swal.fire("Upload failed", error?.response?.data?.message || error.message, "error");
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setActivity(""); }
   };
 
   const handleCandidateChange = async (suggestion, band, studentId) => {
     const existing = (state?.config?.selections || []).find((row) => row.scopeKey === suggestion.scopeKey && row.band === band);
-    const included = existing?.included === true;
+    // A different physical script has not been confirmed yet.
+    const included = existing?.included === true && String(existing.studentId) === String(studentId);
+    setBusy(true);
     try {
       await saveCourseFileSelection(courseId, { scopeKey: suggestion.scopeKey, band, studentId, included });
       setState((prev) => ({
@@ -462,11 +487,12 @@ export default function TabCourseFile({ courseId, course }) {
       }));
     } catch (error) {
       Swal.fire("Could not save selection", error?.response?.data?.message || error.message, "error");
-    }
+    } finally { setBusy(false); setActivity(""); }
   };
 
   const handleSampleIncluded = async (suggestion, band, candidate, included) => {
     if (!candidate?.studentId) return;
+    setBusy(true);
     try {
       await saveCourseFileSelection(courseId, { scopeKey: suggestion.scopeKey, band, studentId: candidate.studentId, included });
       setState((prev) => ({
@@ -481,26 +507,30 @@ export default function TabCourseFile({ courseId, course }) {
       }));
     } catch (error) {
       Swal.fire("Could not update script status", error?.response?.data?.message || error.message, "error");
-    }
+    } finally { setBusy(false); setActivity(""); }
   };
 
   const handleUseSubmission = async (itemKey, suggestion, band, candidate) => {
     if (!candidate?.submissionId) return;
     setBusy(true);
     try {
-      await importLabSubmissionToCourseFile(courseId, { submissionId: candidate.submissionId, itemKey, band, scopeKey: suggestion.scopeKey });
-      await load();
-      Swal.fire({ icon: "success", title: "Submitted file attached", timer: 1000, showConfirmButton: false });
+      const doc = await importLabSubmissionToCourseFile(courseId, { submissionId: candidate.submissionId, itemKey, band, scopeKey: suggestion.scopeKey });
+      mergeDocuments(doc);
+      Swal.fire({ toast: true, position: "top-end", icon: "success", title: "Submitted file attached", timer: 1000, showConfirmButton: false });
     } catch (error) {
       Swal.fire("Could not attach submission", error?.response?.data?.message || error.message, "error");
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setActivity(""); }
   };
 
   const handleDelete = async (doc) => {
     const confirm = await Swal.fire({ title: "Remove this file?", text: doc.originalFileName, icon: "warning", showCancelButton: true, confirmButtonText: "Remove" });
     if (!confirm.isConfirmed) return;
-    await deleteCourseFileDocument(courseId, doc.id || doc._id);
-    await load();
+    setBusy(true);
+    try {
+      await deleteCourseFileDocument(courseId, doc.id || doc._id);
+      mergeDocuments([], [doc.id || doc._id]);
+    } catch (error) { Swal.fire("Could not remove file", error?.response?.data?.message || error.message, "error"); }
+    finally { setBusy(false); setActivity(""); }
   };
 
   const handleDownloadDoc = async (doc) => {
@@ -515,6 +545,7 @@ export default function TabCourseFile({ courseId, course }) {
   const handleExternalObeUpload = async (files) => {
     if (!files?.length) return;
     setBusy(true);
+    setActivity("Preparing CO-PO documents…");
     try {
       const configuredSections = (state?.config?.sections || []).map((row) => String(row.section || ""));
       for (const file of files) {
@@ -524,7 +555,7 @@ export default function TabCourseFile({ courseId, course }) {
           if (!configuredSections.includes(section)) section = await chooseSectionForFile(file, section);
           if (!section) throw new Error(`Section mapping cancelled for ${file.name}`);
           const sectionRow = (state?.config?.sections || []).find((row) => String(row.section) === section);
-          await uploadCourseFileDocuments(courseId, "course_evaluation", [file], [{
+          await uploadAndMerge("course_evaluation", [file], [{
             section,
             facultyShortCode: sectionRow?.shortCode || "",
             label: "OBE / CO-PO PDF - kept exactly as uploaded",
@@ -548,25 +579,25 @@ export default function TabCourseFile({ courseId, course }) {
         // Use exactly the same final conversion rules used for this faculty's own
         // workbook, so every uploaded teacher workbook produces the same Course
         // Report / GradeSheet print layout.
+        setActivity("Converting CO-PO workbook…");
         const reportBlob = await convertCourseFileOfficeToPdf(courseId, file, "Course Report");
         const gradeBlob = await convertCourseFileOfficeToPdf(courseId, file, "GradeSheet");
         const prefix = `${state.course?.intake || inspected.course.intake || ""}-${section}_${state.course?.code || inspected.course.code || "Course"}`;
         const reportFile = new File([reportBlob], `Course_Report_${safeFileName(prefix)}.pdf`, { type: "application/pdf" });
         const gradeFile = new File([gradeBlob], `GradeSheet_${safeFileName(prefix)}.pdf`, { type: "application/pdf" });
-        await uploadCourseFileDocuments(courseId, "course_evaluation", [file, reportFile], [
+        await uploadAndMerge("course_evaluation", [file, reportFile], [
           { section, facultyShortCode: sectionRow?.shortCode || "", label: "OBE CO-PO Workbook", includeInCombined: false },
           { section, facultyShortCode: sectionRow?.shortCode || "", label: "Course Report - converted with the portal's final Course Report layout", includeInCombined: true, sourceKind: "generated" },
         ]);
-        await uploadCourseFileDocuments(courseId, "obe_gradesheet", [gradeFile], [
+        await uploadAndMerge("obe_gradesheet", [gradeFile], [
           { section, facultyShortCode: sectionRow?.shortCode || "", label: "OBE Grade Sheet - converted with the portal's final GradeSheet layout", includeInCombined: true, sourceKind: "generated" },
         ]);
       }
-      await load();
-      Swal.fire({ icon: "success", title: "CO-PO files processed", text: "Excel files use the same final portal conversion as the current section; uploaded PDFs are kept unchanged.", timer: 2200, showConfirmButton: false });
+      Swal.fire({ toast: true, position: "top-end", icon: "success", title: "CO-PO files processed", text: "Excel files use the same final portal conversion as the current section; uploaded PDFs are kept unchanged.", timer: 2200, showConfirmButton: false });
     } catch (error) {
       console.error(error);
       Swal.fire("Could not process CO-PO file", error?.response?.data?.message || error.message, "error");
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setActivity(""); }
   };
 
 
@@ -627,7 +658,7 @@ export default function TabCourseFile({ courseId, course }) {
     } catch (error) {
       Swal.fire("Generation failed", error?.response?.data?.message || error.message, "error");
     } finally {
-      setBusy(false);
+      setBusy(false); setActivity("");
     }
   };
 
@@ -660,7 +691,7 @@ export default function TabCourseFile({ courseId, course }) {
     } catch (error) {
       Swal.fire("Could not generate attendance PDF", error?.response?.data?.message || error.message, "error");
     } finally {
-      setBusy(false);
+      setBusy(false); setActivity("");
     }
   };
 
@@ -679,10 +710,10 @@ export default function TabCourseFile({ courseId, course }) {
     setBusy(true);
     try {
       await saveCourseFileMappings(courseId, labMappings);
-      await load();
-      Swal.fire({ icon: "success", title: "Lab mapping saved", timer: 1000, showConfirmButton: false });
+      await load(false);
+      Swal.fire({ toast: true, position: "top-end", icon: "success", title: "Lab mapping saved", timer: 1000, showConfirmButton: false });
     } catch (error) { Swal.fire("Could not save", error?.response?.data?.message || error.message, "error"); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setActivity(""); }
   };
 
   const getCurrentClpFiles = async () => {
@@ -702,7 +733,7 @@ export default function TabCourseFile({ courseId, course }) {
       const match = files.find((f) => type === "pdf" ? f.name.endsWith(".pdf") : f.name.endsWith(".xlsx"));
       saveAs(match.blob, match.name);
     } catch (error) { Swal.fire("Generation failed", error.message, "error"); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setActivity(""); }
   };
 
   const getAnswerRecordRows = (period) => {
@@ -772,14 +803,14 @@ export default function TabCourseFile({ courseId, course }) {
     }));
     setBusy(true);
     try {
-      await saveCourseFileMappings(courseId, { answerScriptRecords: { ...currentRecords, [period]: payloadRows } });
+      const config = await saveCourseFileMappings(courseId, { answerScriptRecords: { ...currentRecords, [period]: payloadRows } });
+      setState((prev) => ({ ...prev, config: { ...prev.config, answerScriptRecords: config.answerScriptRecords } }));
       setAnswerRecordEditor(null);
-      await load();
-      Swal.fire({ icon: "success", title: "Answer-script record saved", timer: 1000, showConfirmButton: false });
+      Swal.fire({ toast: true, position: "top-end", icon: "success", title: "Answer-script record saved", timer: 1000, showConfirmButton: false });
     } catch (error) {
       Swal.fire("Could not save", error?.response?.data?.message || error.message, "error");
     } finally {
-      setBusy(false);
+      setBusy(false); setActivity("");
     }
   };
 
@@ -787,10 +818,10 @@ export default function TabCourseFile({ courseId, course }) {
     const currentRecords = state?.config?.answerScriptRecords || { mid: [], final: [] };
     setBusy(true);
     try {
-      await saveCourseFileMappings(courseId, { answerScriptRecords: { ...currentRecords, [period]: [] } });
-      await load();
+      const config = await saveCourseFileMappings(courseId, { answerScriptRecords: { ...currentRecords, [period]: [] } });
+      setState((prev) => ({ ...prev, config: { ...prev.config, answerScriptRecords: config.answerScriptRecords } }));
     } catch (error) { Swal.fire("Could not reset", error?.response?.data?.message || error.message, "error"); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setActivity(""); }
   };
 
   const buildTemplatePdf = async (docxBlob, fileName) => {
@@ -935,7 +966,7 @@ export default function TabCourseFile({ courseId, course }) {
       saveAs(pdf, safeFileName(`Course_File_Checklist_${state.course.code}_${state.course.intake}-${state.course.section}.pdf`));
     } catch (error) {
       Swal.fire("Checklist generation failed", error?.response?.data?.message || error.message, "error");
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setActivity(""); }
   };
 
   const handleCombined = async (mode) => {
@@ -974,16 +1005,21 @@ export default function TabCourseFile({ courseId, course }) {
     } catch (error) {
       console.error(error);
       Swal.fire("Could not prepare course file", error?.response?.data?.message || error.message, "error");
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setActivity(""); }
   };
 
   const toggleSupplementary = async (key, value) => {
     const supplementary = { ...(state.config?.supplementary || {}), [key]: value };
-    setState((prev) => ({ ...prev, config: { ...prev.config, supplementary } }));
-    await saveCourseFileMappings(courseId, { supplementary });
+    setBusy(true);
+    try {
+      const config = await saveCourseFileMappings(courseId, { supplementary });
+      setState((prev) => ({ ...prev, config: { ...prev.config, supplementary: config.supplementary } }));
+    } catch (error) { Swal.fire("Could not save settings", error?.response?.data?.message || error.message, "error"); }
+    finally { setBusy(false); setActivity(""); }
   };
 
-  if (loading) return <div className="py-10 text-center text-sm text-slate-500">Loading Course File Preparation...</div>;
+  if (loading) return <div className="cf-workspace cf-loading" role="status" aria-label="Loading course file"><div className="cf-skeleton cf-skeleton-hero" /><div className="cf-skeleton cf-skeleton-body" /><span className="sr-only">Loading course file…</span></div>;
+  if (loadError) return <div className="cf-workspace cf-error"><h3>Course file could not be loaded</h3><p>{loadError}</p><button onClick={() => load()} className={primaryButton}>Try again</button></div>;
   if (!state?.eligible) return <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 text-sm text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">Course File Preparation is available only for Day courses. Evening/DH courses do not show this tab.</div>;
 
   const setupReady = state.config?.setupCompleted && state.config?.sections?.length;
@@ -991,46 +1027,46 @@ export default function TabCourseFile({ courseId, course }) {
   const totalChecklist = state.checklist?.length || 0;
   const progressPercent = totalChecklist ? Math.round((completedCount / totalChecklist) * 100) : 0;
 
+  const partialCount = Object.values(completion).filter((row) => row.status === "Partial").length;
+  const pendingCount = totalChecklist - completedCount - partialCount;
+  const matchesItem = (item) => (filter === "All" || completion[item.key]?.status === filter) && `${item.title} ${completion[item.key]?.detail || ""}`.toLowerCase().includes(query.trim().toLowerCase());
+  const visibleCount = (state.checklist || []).filter(matchesItem).length;
+  const jumpTo = (id) => document.getElementById(id)?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   return (
-    <div className="space-y-6 pb-4">
+    <div className="cf-workspace space-y-5 pb-4">
       <input ref={genericInputRef} type="file" multiple={pendingUpload?.multiple !== false} accept={pendingUpload?.accept || undefined} className="hidden" onChange={handleGenericFiles} />
-
-      <section className="relative overflow-hidden rounded-2xl border border-slate-200/80 bg-gradient-to-br from-white via-white to-indigo-50/70 shadow-sm dark:border-slate-700/80 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/25">
-        <div className="absolute -right-20 -top-20 h-56 w-56 rounded-full bg-indigo-100/60 blur-3xl dark:bg-indigo-900/20" aria-hidden="true" />
-        <div className="relative p-5 sm:p-6">
-          <div className="flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-extrabold uppercase tracking-[0.12em] text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300">
-                  {isLab ? "Lab Course File" : "Theory Course File"}
-                </span>
-                <span className="text-xs font-semibold text-slate-400">Document Workspace</span>
-              </div>
-              <h3 className="mt-3 text-2xl font-black tracking-tight text-slate-950 dark:text-white sm:text-[28px]">Course File Preparation</h3>
-              <p className="mt-1.5 max-w-2xl text-sm leading-6 text-slate-500 dark:text-slate-400">Prepare, verify and export the complete academic course file from one organized workspace.</p>
-
-              <div className="mt-5 max-w-xl">
-                <div className="mb-2 flex items-center justify-between gap-3">
-                  <span className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">Checklist progress</span>
-                  <span className="text-sm font-extrabold text-slate-800 dark:text-slate-100">{completedCount}/{totalChecklist} <span className="font-semibold text-slate-400">· {progressPercent}%</span></span>
-                </div>
-                <div className="h-2.5 overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-800">
-                  <div className="h-full rounded-full bg-indigo-600 transition-all duration-500 dark:bg-indigo-500" style={{ width: `${progressPercent}%` }} />
-                </div>
-              </div>
-            </div>
-
-            <div className="grid w-full gap-2 sm:grid-cols-2 xl:w-auto xl:min-w-[510px]">
-              <button disabled={busy || !setupReady} onClick={() => handleCombined("pdf")} className={`${primaryButton} sm:col-span-2 xl:min-h-[48px]`}>Combine & Download PDF</button>
-              <button disabled={busy || !setupReady} onClick={handleChecklistDownload} className={secondaryButton}>Checklist PDF</button>
-              <button disabled={busy || !setupReady} onClick={() => handleCombined("zip")} className={secondaryButton}>ZIP Package</button>
-              <button disabled={busy || !setupReady} onClick={() => handleCombined("print")} className={`${secondaryButton} sm:col-span-2`}>Print Course File</button>
-            </div>
+      <section className="cf-hero">
+        <div className="cf-hero-main">
+          <div className="cf-eyebrow"><CfIcon name="folder" /> Academic workspace <span> / </span> {isLab ? "Lab course file" : "Theory course file"}</div>
+          <h3>Course File Preparation</h3>
+          <p>{state.course.code} · {state.course.title} · Section {state.course.section || "—"}</p>
+          <div className="cf-hero-actions">
+            <button disabled={busy || !setupReady} onClick={() => handleCombined("pdf")} className={primaryButton}><CfIcon name="download" /> Combine &amp; download PDF</button>
+            <button disabled={busy || !setupReady} onClick={handleChecklistDownload} className={secondaryButton}><CfIcon name="checklist" /> Checklist PDF</button>
+            <button disabled={busy || !setupReady} onClick={() => handleCombined("zip")} className={secondaryButton}><CfIcon name="archive" /> ZIP package</button>
+            <button disabled={busy || !setupReady} onClick={() => handleCombined("print")} className={secondaryButton}><CfIcon name="print" /> Print</button>
           </div>
         </div>
+        <div className="cf-progress-panel">
+          <div className="cf-progress-heading"><div><span>File readiness</span><strong>{completedCount}<small> / {totalChecklist}</small></strong></div><div className="cf-ring" style={{ "--progress": `${progressPercent}%` }}><span>{progressPercent}%</span></div></div>
+          <div className="cf-progress-track" role="progressbar" aria-label="Checklist completion" aria-valuenow={progressPercent} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${progressPercent}%` }} /></div>
+          <div className="cf-progress-legend"><span><i className="cf-dot done" />{completedCount} complete</span><span><i className="cf-dot partial" />{partialCount} partial</span><span><i className="cf-dot pending" />{pendingCount} pending</span></div>
+        </div>
       </section>
-
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
+      {busy && <div className="cf-operation" role="status"><span className="cf-spinner" />{activity || "Working…"}<span className="cf-operation-note">Your workspace stays open</span></div>}
+      <div className="cf-layout">
+        <aside className="cf-rail" aria-label="Course file navigation">
+          <div className="cf-rail-label">Workspace</div>
+          <button type="button" className="cf-nav-link" onClick={() => jumpTo("cf-setup")}><CfIcon name="settings" /> Section &amp; faculty <span>{state.config?.sections?.length || 0}</span></button>
+          {setupReady && isLab && <button type="button" className="cf-nav-link" onClick={() => jumpTo("cf-mapping")}><CfIcon name="settings" /> Lab mapping</button>}
+          {setupReady && <><button type="button" className="cf-nav-link" onClick={() => jumpTo("cf-checklist")}><CfIcon name="checklist" /> Checklist <span>{completedCount}/{totalChecklist}</span></button><button type="button" className="cf-nav-link" onClick={() => jumpTo("cf-records")}><CfIcon name="file" /> Script records</button></>}
+          <div className="cf-rail-divider" />
+          <div className="cf-rail-label">Evidence</div>
+          <div className="cf-rail-stat"><CfIcon name="archive" /><div><strong>{state.documents?.length || 0}</strong><span>Attached documents</span></div></div>
+          <button disabled={busy || setupEditing} className="cf-refresh" onClick={async () => { setBusy(true); setActivity("Refreshing workspace…"); try { await load(false); } finally { setBusy(false); setActivity(""); } }}><CfIcon name="refresh" /> Refresh data</button>
+        </aside>
+        <div className="cf-content space-y-4">
+      <section id="cf-setup" className="cf-panel overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
         <div className="flex flex-col gap-3 border-b border-slate-100 bg-slate-50/70 px-5 py-4 dark:border-slate-800 dark:bg-slate-800/35 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-sm font-black text-slate-700 shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">01</span>
@@ -1039,7 +1075,7 @@ export default function TabCourseFile({ courseId, course }) {
               <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">Define the sections included in this course file and assign the responsible faculty shortcode.</p>
             </div>
           </div>
-          {setupReady && !setupEditing && <button onClick={() => setSetupEditing(true)} className={secondaryButton}>Edit Setup</button>}
+          {setupReady && !setupEditing && <button disabled={busy} onClick={() => setSetupEditing(true)} className={secondaryButton}>Edit Setup</button>}
         </div>
 
         <div className="p-5">
@@ -1075,7 +1111,7 @@ export default function TabCourseFile({ courseId, course }) {
       </section>
 
       {setupReady && isLab && (
-        <LabMappingPanel state={state} mappings={labMappings} setMappings={setLabMappings} onSave={saveMappings} busy={busy} />
+        <div id="cf-mapping"><LabMappingPanel state={state} mappings={labMappings} setMappings={setLabMappings} onSave={saveMappings} busy={busy} /></div>
       )}
 
       {viewDocument && (
@@ -1083,7 +1119,7 @@ export default function TabCourseFile({ courseId, course }) {
       )}
 
       {setupReady && (
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
+        <section id="cf-checklist" className="cf-panel overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
           <div className="flex flex-col gap-3 border-b border-slate-100 bg-slate-50/70 px-5 py-4 dark:border-slate-800 dark:bg-slate-800/35 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-sm font-black text-slate-700 shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">{isLab ? "03" : "02"}</span>
@@ -1091,9 +1127,14 @@ export default function TabCourseFile({ courseId, course }) {
             </div>
             <div className="inline-flex w-fit items-center rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">{completedCount} of {totalChecklist} complete</div>
           </div>
-          <div className="space-y-3 p-4 sm:p-5">
+          <div className="cf-toolbar">
+            <div className="cf-filters" role="group" aria-label="Filter checklist">{["All", "Pending", "Partial", "Completed"].map((name) => <button type="button" key={name} aria-pressed={filter === name} onClick={() => setFilter(name)}>{name}<span>{name === "All" ? totalChecklist : name === "Pending" ? pendingCount : name === "Partial" ? partialCount : completedCount}</span></button>)}</div>
+            <label className="cf-search"><CfIcon name="search" /><input aria-label="Search checklist" placeholder="Find an item…" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+          </div>
+          <div className="space-y-2.5 p-3 sm:p-4">
+            {!visibleCount && <div className="cf-empty">No checklist items match. <button type="button" onClick={() => { setFilter("All"); setQuery(""); }}>Clear filters</button></div>}
             {(state.checklist || []).map((item, index) => (
-              <ChecklistItem
+              <div key={item.key} hidden={!matchesItem(item)}><ChecklistItem
                 key={item.key}
                 index={index + 1}
                 item={item}
@@ -1115,14 +1156,14 @@ export default function TabCourseFile({ courseId, course }) {
                 onAutoAttendanceDownload={handleDownloadAutoAttendance}
                 onToggleAutoAttendance={toggleAutoAttendance}
                 isLab={isLab}
-              />
+              /></div>
             ))}
           </div>
         </section>
       )}
 
       {setupReady && (
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
+        <section id="cf-records" className="cf-panel overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
           <div className="border-b border-slate-100 bg-slate-50/70 px-5 py-4 dark:border-slate-800 dark:bg-slate-800/35">
             <div className="flex items-start gap-3">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-sm font-black text-slate-700 shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">{isLab ? "04" : "03"}</span>
@@ -1130,12 +1171,14 @@ export default function TabCourseFile({ courseId, course }) {
             </div>
           </div>
           <div className="grid gap-4 p-4 sm:p-5 lg:grid-cols-2">
-            <SupplementaryCard courseId={courseId} title="Mid Term Selection Record" rows={getAnswerRecordRows("mid")} enabled={state.config?.supplementary?.includeMidSelectionSheet !== false} onToggle={(value) => toggleSupplementary("includeMidSelectionSheet", value)} signatureEnabled={state.config?.supplementary?.includeMidSignature === true} onSignatureToggle={(value) => toggleSupplementary("includeMidSignature", value)} onEdit={() => editAnswerRecord("mid")} onReset={() => resetAnswerRecord("mid")} hasOverride={(state.config?.answerScriptRecords?.mid || []).length > 0} state={state} period="mid" />
-            <SupplementaryCard courseId={courseId} title="Final Selection Record" rows={getAnswerRecordRows("final")} enabled={state.config?.supplementary?.includeFinalSelectionSheet !== false} onToggle={(value) => toggleSupplementary("includeFinalSelectionSheet", value)} signatureEnabled={state.config?.supplementary?.includeFinalSignature === true} onSignatureToggle={(value) => toggleSupplementary("includeFinalSignature", value)} onEdit={() => editAnswerRecord("final")} onReset={() => resetAnswerRecord("final")} hasOverride={(state.config?.answerScriptRecords?.final || []).length > 0} state={state} period="final" />
+            <SupplementaryCard busy={busy} courseId={courseId} title="Mid Term Selection Record" rows={getAnswerRecordRows("mid")} enabled={state.config?.supplementary?.includeMidSelectionSheet !== false} onToggle={(value) => toggleSupplementary("includeMidSelectionSheet", value)} signatureEnabled={state.config?.supplementary?.includeMidSignature === true} onSignatureToggle={(value) => toggleSupplementary("includeMidSignature", value)} onEdit={() => editAnswerRecord("mid")} onReset={() => resetAnswerRecord("mid")} hasOverride={(state.config?.answerScriptRecords?.mid || []).length > 0} state={state} period="mid" />
+            <SupplementaryCard busy={busy} courseId={courseId} title="Final Selection Record" rows={getAnswerRecordRows("final")} enabled={state.config?.supplementary?.includeFinalSelectionSheet !== false} onToggle={(value) => toggleSupplementary("includeFinalSelectionSheet", value)} signatureEnabled={state.config?.supplementary?.includeFinalSignature === true} onSignatureToggle={(value) => toggleSupplementary("includeFinalSignature", value)} onEdit={() => editAnswerRecord("final")} onReset={() => resetAnswerRecord("final")} hasOverride={(state.config?.answerScriptRecords?.final || []).length > 0} state={state} period="final" />
           </div>
         </section>
       )}
 
+        </div>
+      </div>
       {answerRecordEditor && (
         <AnswerScriptRecordModal
           editor={answerRecordEditor}
@@ -1147,6 +1190,11 @@ export default function TabCourseFile({ courseId, course }) {
       )}
     </div>
   );
+}
+
+function CfIcon({ name, className = "" }) {
+  const paths = { folder: "M3 7V5a2 2 0 0 1 2-2h4l3 3h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z", download: "M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3", checklist: "M9 5h12M9 12h12M9 19h12M3 5l1 1 2-2M3 12l1 1 2-2M3 19l1 1 2-2", archive: "M3 4h18v4H3zM5 8v12h14V8m-10 4h6", print: "M7 8V3h10v5M7 17H4V9h16v8h-3M7 14h10v7H7z", settings: "M4 7h16M4 17h16M8 4v6m8 4v6", file: "M5 3h9l5 5v13H5zM14 3v6h5M8 13h8m-8 4h6", refresh: "M20 11a8 8 0 1 0-2 6M20 4v7h-7", search: "M15 15l5 5M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0", check: "m5 12 4 4 10-10" };
+  return <svg className={`cf-icon ${className}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name] || paths.file} /></svg>;
 }
 
 function AnswerScriptRecordModal({ editor, busy, onChange, onClose, onSave }) {
@@ -1250,14 +1298,15 @@ function MappingGroup({ title, subtitle, field, ids, assessments, onToggle }) {
 }
 
 function ChecklistItem({ index, item, state, completion, busy, startUpload, sampleSuggestions, onCandidateChange, onSampleFile, onUseSubmission, onSampleIncluded, onDelete, onDownload, onView, onExternalObeFiles, onCurrentObeDownload, onClpDownload, onAutoAttendanceDownload, onToggleAutoAttendance, isLab }) {
+  const [expanded, setExpanded] = useState(false);
   let docs = (state.documents || []).filter((doc) => doc.itemKey === item.key || (item.key === "course_evaluation" && doc.itemKey === "obe_gradesheet"));
   if (["mid", "final", "lab_exam"].includes(item.key)) docs = [];
   if (item.key === "class_test") docs = docs.filter((doc) => !doc.band);
   const isComplete = completion?.status === "Completed";
   const isPartial = completion?.status === "Partial";
   return (
-    <details className="group overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all duration-200 open:border-indigo-200/80 open:shadow-[0_8px_24px_rgba(15,23,42,0.055)] dark:border-slate-700 dark:bg-slate-900 dark:open:border-indigo-500/30">
-      <summary className="flex cursor-pointer list-none items-center gap-3.5 px-4 py-4 outline-none transition-colors hover:bg-slate-50/80 focus-visible:bg-indigo-50/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-400/50 dark:hover:bg-slate-800/35 dark:focus-visible:bg-slate-800/50 sm:px-5 [&::-webkit-details-marker]:hidden">
+    <details onToggle={(event) => setExpanded(event.currentTarget.open)} className="cf-check-item group overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all duration-200 open:border-indigo-200/80 open:shadow-[0_8px_24px_rgba(15,23,42,0.055)] dark:border-slate-700 dark:bg-slate-900 dark:open:border-indigo-500/30">
+      <summary className="cf-summary flex cursor-pointer list-none items-center gap-3.5 px-4 py-4 outline-none transition-colors hover:bg-slate-50/80 focus-visible:bg-indigo-50/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-400/50 dark:hover:bg-slate-800/35 dark:focus-visible:bg-slate-800/50 sm:px-5 [&::-webkit-details-marker]:hidden">
         <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border text-sm font-black shadow-sm ${isComplete ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300" : isPartial ? "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-300" : "border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"}`}>{String(index).padStart(2, "0")}</span>
         <div className="min-w-0 flex-1">
           <div className="text-sm font-extrabold text-slate-900 dark:text-slate-100 sm:text-[15px]">{item.title}</div>
@@ -1266,7 +1315,7 @@ function ChecklistItem({ index, item, state, completion, busy, startUpload, samp
         <span className={`hidden rounded-full border px-3 py-1.5 text-xs font-extrabold sm:inline-flex ${statusClass(completion?.status)}`}>{completion?.status}</span>
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200/90 bg-white text-slate-500 shadow-sm transition-all duration-200 group-hover:border-indigo-200 group-hover:bg-indigo-50 group-hover:text-indigo-600 group-open:border-indigo-200 group-open:bg-indigo-50 group-open:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:group-hover:border-indigo-700 dark:group-hover:bg-slate-800 dark:group-open:border-indigo-700 dark:group-open:bg-slate-800" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px] transition-transform duration-200 group-open:rotate-180"><path d="m6.5 9 5.5 5.5L17.5 9" /></svg></span>
       </summary>
-      <div className="border-t border-slate-100 bg-slate-50/35 p-4 dark:border-slate-800 dark:bg-slate-950/20 sm:p-5">
+      {expanded && <div className="cf-check-content border-t border-slate-100 bg-slate-50/35 p-4 dark:border-slate-800 dark:bg-slate-950/20 sm:p-5">
         <div className="mb-4 flex sm:hidden"><span className={`rounded-full border px-3 py-1.5 text-xs font-extrabold ${statusClass(completion?.status)}`}>{completion?.status}</span></div>
         {item.mode === "single" && item.key !== "questions" && (
           <button disabled={busy} onClick={() => startUpload(item.key, { multiple: true })} className={primaryButton}>Upload File</button>
@@ -1341,8 +1390,8 @@ function ChecklistItem({ index, item, state, completion, busy, startUpload, samp
           <SampleSuggestions state={state} itemKey={item.key} suggestions={sampleSuggestions} busy={busy} onCandidateChange={onCandidateChange} onSampleFile={onSampleFile} onUseSubmission={onUseSubmission} onSampleIncluded={onSampleIncluded} />
         )}
 
-        <DocumentList docs={docs} onDownload={onDownload} onView={onView} onDelete={onDelete} />
-      </div>
+        <DocumentList docs={docs} busy={busy} onDownload={onDownload} onView={onView} onDelete={onDelete} />
+      </div>}
     </details>
   );
 }
@@ -1556,28 +1605,28 @@ function SampleSuggestions({ state, itemKey, suggestions, busy, onCandidateChang
         <div key={suggestion.scopeKey} className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
           <div className="flex flex-col gap-2 border-b border-slate-100 px-4 py-3.5 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
             <div className="text-sm font-extrabold text-slate-800 dark:text-slate-100">{suggestion.title}</div>
-            <span className="text-xs font-semibold text-slate-400">Auto-ranked candidate suggestions</span>
+            <span className="cf-source"><CfIcon name="checklist" /> {suggestion.source ? `${suggestion.source} marks · ` : ""}{suggestion.candidateCount} eligible students</span>
           </div>
-          <div className="grid gap-3 p-4 xl:grid-cols-3">
+          <div className="cf-sample-grid grid gap-3 p-4">
             {ALL_BANDS.map((band) => {
               const candidates = suggestion.bands?.[band] || [];
               const selected = getSelectedCandidate(state, suggestion, band);
               const selection = (state?.config?.selections || []).find((row) => row.scopeKey === suggestion.scopeKey && row.band === band);
-              const included = selection?.included === true;
+              const included = selection?.included === true && String(selection.studentId) === String(selected?.studentId);
               const bandStyle = band === "best"
                 ? "border-emerald-200 bg-emerald-50/35 dark:border-emerald-900/70 dark:bg-emerald-950/10"
                 : band === "poor"
                   ? "border-rose-200 bg-rose-50/30 dark:border-rose-900/70 dark:bg-rose-950/10"
                   : "border-amber-200 bg-amber-50/35 dark:border-amber-900/70 dark:bg-amber-950/10";
               return (
-                <div key={band} className={`rounded-2xl border p-4 ${bandStyle}`}>
+                <div key={band} className={`cf-sample rounded-2xl border p-4 ${bandStyle}`}>
                   <div className="flex items-center justify-between gap-2">
                     <div className="text-sm font-extrabold text-slate-800 dark:text-slate-100">{BAND_LABEL[band]}</div>
-                    <span className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Sample</span>
+                    <span className={`cf-sample-state ${included ? "is-confirmed" : ""}`}>{included ? "Included" : "Sample"}</span>
                   </div>
                   {(candidates.length || suggestion.allCandidates?.length) ? (
                     <>
-                      <select value={selected?.studentId || ""} onChange={(e) => {
+                      <select disabled={busy} value={selected?.studentId || ""} onChange={(e) => {
                         if (e.target.value === "__manual__") { setManual({ suggestion, band }); setManualQuery(""); }
                         else onCandidateChange(suggestion, band, e.target.value);
                       }} className="mt-3 w-full cursor-pointer rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 shadow-sm outline-none transition hover:border-indigo-300 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:border-indigo-600">
@@ -1587,33 +1636,27 @@ function SampleSuggestions({ state, itemKey, suggestions, busy, onCandidateChang
                       </select>
                       {answerScriptOnly ? (
                         <label className="mt-3 flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
-                          <input type="checkbox" checked={included} disabled={busy} onChange={(e) => onSampleIncluded(suggestion, band, selected, e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                          <input type="checkbox" checked={included} disabled={busy || !selected} onChange={(e) => onSampleIncluded(suggestion, band, selected, e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
                           <span>Answer script received / included</span>
                         </label>
                       ) : assignmentSamples ? (
                         <div className="mt-3 space-y-2.5">
                           <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
-                            <input type="checkbox" checked={included} disabled={busy} onChange={(e) => onSampleIncluded(suggestion, band, selected, e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                            <input type="checkbox" checked={included} disabled={busy || !selected} onChange={(e) => onSampleIncluded(suggestion, band, selected, e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
                             <span>Physical assignment included</span>
                           </label>
                           <div className="flex flex-wrap gap-2">
-                            <label className={`${secondaryButton} cursor-pointer`}>Upload File (Optional)<input type="file" className="hidden" onChange={(e) => onSampleFile(e, itemKey, suggestion, band, selected)} /></label>
+                            <label className={`${secondaryButton} cursor-pointer`}>Upload File (Optional)<input disabled={busy} type="file" className="hidden" onChange={(e) => onSampleFile(e, itemKey, suggestion, band, selected)} /></label>
                             {selected?.submissionId && <button disabled={busy} onClick={() => onUseSubmission(itemKey, suggestion, band, selected)} className={secondaryButton}>Use Submitted File</button>}
                           </div>
                         </div>
                       ) : (
                         <div className="mt-3 flex flex-wrap gap-2">
-                          <label className={`${primaryButton} cursor-pointer`}>Upload File<input type="file" className="hidden" onChange={(e) => onSampleFile(e, itemKey, suggestion, band, selected)} /></label>
+                          <label className={`${primaryButton} cursor-pointer`}>Upload File<input disabled={busy} type="file" className="hidden" onChange={(e) => onSampleFile(e, itemKey, suggestion, band, selected)} /></label>
                           {selected?.submissionId && <button disabled={busy} onClick={() => onUseSubmission(itemKey, suggestion, band, selected)} className={secondaryButton}>Use Submitted File</button>}
                         </div>
                       )}
-                      <div className="mt-3 text-xs leading-5 text-slate-500 dark:text-slate-400">
-                        {answerScriptOnly
-                          ? "This records that the selected physical answer script is included in the course file."
-                          : assignmentSamples
-                            ? "File upload is optional when the physical handwritten assignment is included."
-                            : "Tie-breaks use overall performance to keep the sample selection representative."}
-                      </div>
+                      {!answerScriptOnly && <div className="mt-3 text-xs leading-5 text-slate-500 dark:text-slate-400">{assignmentSamples ? "Upload is optional for physical assignments." : "Tie-breaks use overall performance."}</div>}
                     </>
                   ) : <div className="mt-3 rounded-xl border border-dashed border-slate-200 bg-white/50 px-3 py-5 text-center text-sm text-slate-400 dark:border-slate-700 dark:bg-slate-900/35">No eligible mark data</div>}
                 </div>
@@ -1648,32 +1691,19 @@ function SampleSuggestions({ state, itemKey, suggestions, busy, onCandidateChang
   );
 }
 
-function DocumentList({ docs, onDownload, onView, onDelete }) {
+function DocumentList({ docs, busy, onDownload, onView, onDelete }) {
   if (!docs?.length) return null;
-  return (
-    <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
-      <div className="flex items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-4 py-3 dark:border-slate-800 dark:bg-slate-800/35">
-        <div className="text-xs font-extrabold uppercase tracking-[0.1em] text-slate-500 dark:text-slate-400">Attached Documents</div>
-        <span className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">{docs.length} file{docs.length === 1 ? "" : "s"}</span>
-      </div>
-      <div className="overflow-x-auto">
-        <table className="min-w-full text-left text-sm">
-          <thead className="bg-white text-[11px] font-extrabold uppercase tracking-[0.08em] text-slate-400 dark:bg-slate-900"><tr><th className="px-4 py-3">File</th><th className="px-4 py-3">Section</th><th className="px-4 py-3">Sample</th><th className="px-4 py-3 text-right">Actions</th></tr></thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">{docs.map((doc) => (
-            <tr key={doc.id || doc._id} className="transition hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-              <td className="px-4 py-3.5"><div className="max-w-[420px] truncate font-bold text-slate-700 dark:text-slate-200">{doc.originalFileName}</div>{doc.label && <div className="mt-0.5 max-w-[420px] truncate text-xs text-slate-400">{doc.label}</div>}</td>
-              <td className="px-4 py-3.5 font-semibold text-slate-600 dark:text-slate-300">{doc.section || "—"}</td>
-              <td className="px-4 py-3.5 text-slate-600 dark:text-slate-300">{doc.band ? BAND_LABEL[doc.band] : "—"}{doc.studentRoll ? ` · ${doc.studentRoll}` : ""}</td>
-              <td className="px-4 py-3.5"><div className="flex justify-end gap-2"><button onClick={() => onView(doc)} className={secondaryButton}>View</button><button onClick={() => onDownload(doc)} className={secondaryButton}>Download</button>{!doc.linkedFromSibling && <button onClick={() => onDelete(doc)} className={dangerButton}>Remove</button>}</div></td>
-            </tr>
-          ))}</tbody>
-        </table>
-      </div>
-    </div>
-  );
+  return <div className="cf-documents">
+    <div className="cf-documents-header"><strong>Attached documents</strong><span>{docs.length} {docs.length === 1 ? "file" : "files"}</span></div>
+    {docs.map((doc) => <div className="cf-document" key={doc.id || doc._id}>
+      <div className="cf-file-icon"><CfIcon name="file" /></div>
+      <div className="cf-doc-info"><strong title={doc.originalFileName}>{doc.originalFileName}</strong><span>{[doc.label, doc.section ? `Section ${doc.section}` : "", doc.band ? BAND_LABEL[doc.band] : "", doc.studentRoll, doc.linkedFromSibling ? "Linked section" : "", doc.fileSize ? `${Math.max(1, Math.round(doc.fileSize / 1024))} KB` : ""].filter(Boolean).join(" · ")}</span></div>
+      <div className="cf-doc-actions"><button disabled={busy} onClick={() => onView(doc)} className={secondaryButton}>View</button><button disabled={busy} onClick={() => onDownload(doc)} className={secondaryButton}><CfIcon name="download" /> Download</button>{!doc.linkedFromSibling && <button disabled={busy} onClick={() => onDelete(doc)} className={dangerButton}>Remove</button>}</div>
+    </div>)}
+  </div>;
 }
 
-function SupplementaryCard({ courseId, title, rows, enabled, onToggle, signatureEnabled, onSignatureToggle, onEdit, onReset, hasOverride, state, period }) {
+function SupplementaryCard({ busy, courseId, title, rows, enabled, onToggle, signatureEnabled, onSignatureToggle, onEdit, onReset, hasOverride, state, period }) {
   const [downloading, setDownloading] = useState(false);
   const handleDownload = async () => {
     setDownloading(true);
@@ -1694,8 +1724,8 @@ function SupplementaryCard({ courseId, title, rows, enabled, onToggle, signature
           <div className="mt-1 text-xs font-medium text-slate-400">{rows.length ? `${rows.length} selected script records` : "Waiting for matching assessment marks"}</div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300"><input type="checkbox" checked={enabled} onChange={(e) => onToggle(e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" /> Include in package</label>
-          <label className={`flex items-center gap-2 text-xs font-semibold ${state?.teacher?.signatureImage ? "cursor-pointer text-slate-600 dark:text-slate-300" : "cursor-not-allowed text-slate-400"}`} title={state?.teacher?.signatureImage ? "Use the signature uploaded in your faculty profile" : "No faculty signature is uploaded in your profile"}><input type="checkbox" checked={signatureEnabled} disabled={!state?.teacher?.signatureImage} onChange={(e) => onSignatureToggle(e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" /> Include signature</label>
+          <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300"><input type="checkbox" checked={enabled} disabled={busy} onChange={(e) => onToggle(e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" /> Include in package</label>
+          <label className={`flex items-center gap-2 text-xs font-semibold ${state?.teacher?.signatureImage ? "cursor-pointer text-slate-600 dark:text-slate-300" : "cursor-not-allowed text-slate-400"}`} title={state?.teacher?.signatureImage ? "Use the signature uploaded in your faculty profile" : "No faculty signature is uploaded in your profile"}><input type="checkbox" checked={signatureEnabled} disabled={busy || !state?.teacher?.signatureImage} onChange={(e) => onSignatureToggle(e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" /> Include signature</label>
         </div>
       </div>
       <div className="p-4">
@@ -1707,7 +1737,7 @@ function SupplementaryCard({ courseId, title, rows, enabled, onToggle, signature
             </div>
           )) : <div className="rounded-xl border border-dashed border-slate-200 bg-white/50 px-3 py-6 text-center text-sm text-slate-400 dark:border-slate-700 dark:bg-slate-900/30">No matching {period} assessment / marks found.</div>}
         </div>
-        {rows.length > 0 && <div className="mt-4 flex flex-wrap gap-2"><button disabled={downloading} onClick={handleDownload} className={primaryButton}>{downloading ? "Generating..." : "Download Record"}</button><button onClick={onEdit} className={secondaryButton}>Edit Fields</button>{hasOverride && <button onClick={onReset} className={secondaryButton}>Reset to Auto</button>}</div>}
+        {rows.length > 0 && <div className="mt-4 flex flex-wrap gap-2"><button disabled={busy || downloading} onClick={handleDownload} className={primaryButton}>{downloading ? "Generating..." : "Download Record"}</button><button disabled={busy} onClick={onEdit} className={secondaryButton}>Edit Fields</button>{hasOverride && <button disabled={busy} onClick={onReset} className={secondaryButton}>Reset to Auto</button>}</div>}
       </div>
     </div>
   );
