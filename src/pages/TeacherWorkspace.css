@@ -1,0 +1,150 @@
+/* Desktop-only visual layer for Courses and Notebook. Existing mobile markup,
+   Tailwind classes, data handlers and export/print implementations stay intact. */
+/* Preserve the original stack spacing on mobile, even with the new tool wrapper. */
+@media screen and (max-width: 767px) {
+  .tw-notebook .tw-evaluation > .tw-sheet-tools { display: flex; flex-direction: column; gap: 20px; margin-top: 0; }
+}
+@media screen and (min-width: 768px) {
+  .tw-workspace {
+    --workspace-surface: #fff;
+    --workspace-soft: #f7f8fc;
+    --workspace-line: #e2e6ef;
+    --workspace-text: #172033;
+    --workspace-muted: #59677c;
+    --workspace-accent: #5c45d5;
+    --workspace-accent-soft: #f1edff;
+    --workspace-hover: #f5f3ff;
+    --workspace-shadow: 0 4px 20px rgba(30, 41, 59, .035);
+  }
+  html.dark .tw-workspace {
+    --workspace-surface: #101727;
+    --workspace-soft: #0b1120;
+    --workspace-line: #283347;
+    --workspace-text: #e8edf8;
+    --workspace-muted: #9baac0;
+    --workspace-accent: #baabff;
+    --workspace-accent-soft: #27213e;
+    --workspace-hover: #1a2134;
+    --workspace-shadow: 0 6px 22px rgba(0, 0, 0, .12);
+  }
+  .tw-workspace { min-width: 0; }
+  .tw-workspace .tw-hero {
+    border: 1px solid var(--workspace-line);
+    border-radius: 20px;
+    background: linear-gradient(112deg, var(--workspace-surface) 44%, var(--workspace-accent-soft));
+    box-shadow: var(--workspace-shadow);
+  }
+  .tw-workspace .tw-panel { border: 1px solid var(--workspace-line); border-radius: 18px; background: var(--workspace-surface); box-shadow: var(--workspace-shadow); }
+  .tw-workspace .tw-eyebrow { align-items: center; gap: 7px; color: var(--workspace-accent); font-size: 10px; font-weight: 700; letter-spacing: .055em; margin-bottom: 14px; }
+  .tw-workspace svg { flex-shrink: 0; }
+  .tw-eyebrow svg, .tw-quiet svg, .tw-segment svg, .tw-note-search svg, .tw-notebook-kicker svg { width: 15px; height: 15px; }
+  .tw-workspace .tw-hero h1 { letter-spacing: -.035em; font-weight: 750; }
+  .tw-workspace .tw-hero button, .tw-workspace .tw-panel button { transition: background-color .18s ease, border-color .18s ease, color .18s ease, box-shadow .18s ease, transform .18s ease; }
+  .tw-workspace button:focus-visible, .tw-workspace input:focus-visible, .tw-workspace select:focus-visible { outline: 2px solid var(--workspace-accent); outline-offset: 2px; }
+  .tw-workspace .tw-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 10px; margin-top: 20px; }
+  .tw-workspace .tw-metric { display: flex; align-items: center; gap: 11px; min-width: 0; text-align: left; padding: 13px 12px; border: 1px solid var(--workspace-line); border-radius: 12px; background: var(--workspace-surface); color: var(--workspace-text); }
+  .tw-workspace .tw-metric:hover { background: var(--workspace-hover); border-color: var(--workspace-accent); transform: translateY(-2px); }
+  .tw-workspace .tw-metric[aria-pressed="true"] { border-color: var(--workspace-accent); background: var(--workspace-accent-soft); }
+  .tw-workspace .tw-metric-icon, .tw-workspace .tw-document-icon, .tw-workspace .tw-tool-icon { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 10px; background: var(--workspace-accent-soft); color: var(--workspace-accent); }
+  .tw-workspace .tw-metric-icon svg, .tw-workspace .tw-document-icon svg, .tw-workspace .tw-tool-icon svg { width: 18px; height: 18px; }
+  .tw-metric-copy { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .tw-metric-copy > span { font-size: 11px; color: var(--workspace-muted); font-weight: 600; overflow-wrap: anywhere; }
+  .tw-metric-copy strong { font-size: 23px; line-height: 1.1; font-weight: 750; font-variant-numeric: tabular-nums; }
+  .tw-workspace .tw-course-filters { margin-top: 16px; }
+  .tw-workspace .tw-course-filters input, .tw-workspace .tw-course-filters select, .tw-workspace .tw-note-filters input, .tw-workspace .tw-note-filters select, .tw-workspace .tw-eval-toolbar input { background: var(--workspace-soft); border-color: var(--workspace-line); border-radius: 10px; }
+  .tw-workspace .tw-segment { display: inline-flex; gap: 3px; padding: 3px; background: var(--workspace-soft); border: 1px solid var(--workspace-line); border-radius: 10px; flex-shrink: 0; }
+  .tw-workspace .tw-segment button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px; border-radius: 7px; color: var(--workspace-muted); font-size: 11px; font-weight: 650; white-space: nowrap; }
+  .tw-workspace .tw-segment button[aria-pressed="true"] { background: var(--workspace-surface); color: var(--workspace-accent); box-shadow: 0 1px 4px #0000000d; }
+  .tw-workspace .tw-quiet { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 650; color: var(--workspace-muted); border-radius: 8px; padding: 7px; }
+  .tw-workspace .tw-quiet:hover { background: var(--workspace-accent-soft); color: var(--workspace-accent); }
+  .tw-workspace .tw-course-table table { table-layout: auto; min-width: 890px; }
+  .tw-workspace .tw-course-table col { width: auto; }
+  .tw-workspace .tw-course-table col:nth-child(2) { width: 36%; }
+  .tw-workspace .tw-course-table col:last-child { width: 225px; }
+  .tw-workspace .tw-course-table th, .tw-workspace .tw-note-table th, .tw-workspace .tw-eval-table th { color: var(--workspace-muted); background: var(--workspace-soft); font-size: 11px; font-weight: 650; letter-spacing: .035em; }
+  .tw-workspace .tw-course-row:hover, .tw-workspace .tw-note-table tbody tr:hover { background: var(--workspace-hover); }
+  .tw-workspace .tw-course-code { display: inline-flex; align-items: center; background: var(--workspace-soft); border: 1px solid var(--workspace-line); border-radius: 8px; padding: 6px 9px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .tw-workspace .tw-course-name { white-space: normal; overflow: visible; font-weight: 650; line-height: 1.4; }
+  .tw-workspace .tw-course-title > div:first-child { flex-wrap: wrap; }
+  .tw-workspace .tw-course-duplicate { display: none; }
+  .tw-workspace .tw-course-row td, .tw-workspace .tw-note-table td { padding-top: 17px; padding-bottom: 17px; }
+  .tw-workspace .tw-course-row td:last-child button:first-child { background: var(--workspace-accent-soft); color: var(--workspace-accent); border-color: transparent; }
+  .tw-courses[data-view="grid"] .tw-course-table { display: none; }
+  .tw-courses[data-view="grid"] .tw-course-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 265px), 1fr)); align-items: stretch; }
+  .tw-courses .tw-course-card { background: var(--workspace-surface); border-color: var(--workspace-line); display: flex; flex-direction: column; }
+  .tw-courses .tw-course-card:hover { border-color: var(--workspace-accent); box-shadow: var(--workspace-shadow); }
+  .tw-courses .tw-course-card > div:nth-child(2) { margin-top: auto; background: var(--workspace-soft); }
+  .tw-courses .tw-course-card > div:first-child { margin-bottom: 16px; }
+  .tw-courses .tw-course-card > button:last-child { align-self: flex-end; width: auto; border-color: transparent; background: transparent; font-size: 11px; }
+  .tw-notebook .tw-notebook-kicker { border: 0; padding: 0; background: transparent; color: var(--workspace-accent); border-radius: 0; margin-bottom: 9px; }
+  .tw-notebook .tw-library-overview { padding: 20px; }
+  .tw-notebook .tw-overview-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; }
+  .tw-notebook .tw-overview-heading strong, .tw-notebook .tw-list-heading strong { font-weight: 700; font-size: 14px; color: var(--workspace-text); }
+  .tw-notebook .tw-overview-heading span, .tw-notebook .tw-list-heading span { font-size: 11px; color: var(--workspace-muted); }
+  .tw-notebook .tw-note-metrics { display: grid; margin-top: 12px; }
+  .tw-notebook .tw-note-filters { padding-top: 0; }
+  .tw-notebook .tw-note-filters > div { grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); }
+  .tw-note-search .tw-search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--workspace-muted); pointer-events: none; }
+  .tw-notebook .tw-note-search input { padding-left: 36px; }
+  .tw-notebook .tw-list-heading { align-items: center; justify-content: space-between; padding: 12px 20px; gap: 10px; }
+  .tw-notebook .tw-list-heading > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 10px; }
+  .tw-notebook .tw-document-cell { display: flex; gap: 12px; align-items: center; }
+  .tw-notebook .tw-note-table table { min-width: 760px; }
+  .tw-notebook .tw-note-table td:last-child button:first-child { color: var(--workspace-accent); background: var(--workspace-accent-soft); border-color: transparent; }
+  .tw-notebook[data-editor="true"] .tw-hero { padding: 12px 20px; }
+  .tw-notebook[data-editor="true"] .tw-hero h1 { font-size: 19px; }
+  .tw-notebook[data-editor="true"] .tw-notebook-kicker, .tw-notebook[data-editor="true"] .tw-notebook-description { display: none; }
+  .tw-notebook[data-editor="true"] .tw-hero > div { flex-direction: row; align-items: center; }
+  .tw-notebook[data-editor="true"] .tw-hero button { padding: 8px 12px; border-radius: 10px; font-size: 11px; }
+  .tw-notebook .tw-editor-header { padding: 20px; background: linear-gradient(120deg,var(--workspace-surface),var(--workspace-soft)); border-radius: 18px 18px 0 0; }
+  .tw-notebook .tw-editor-title { font-size: clamp(20px, 2vw, 28px); letter-spacing: -.025em; }
+  .tw-notebook .tw-save-state { display: inline-flex; align-items: center; gap: 6px; font-weight: 650; }
+  .tw-notebook .tw-save-state::before { content: ''; width: 7px; height: 7px; background: #d69b27; border-radius: 50%; }
+  .tw-notebook .tw-save-state[data-save-state="Saved"]::before { background: #15966d; }
+  .tw-notebook .tw-save-state[data-save-state="Save failed"]::before { background: #e05267; }
+  .tw-notebook .tw-sheet-overview { align-items: center; flex-wrap: wrap; gap: 16px; padding: 14px 16px; border: 1px solid var(--workspace-line); border-radius: 12px; background: var(--workspace-soft); }
+  .tw-notebook .tw-roster-count { display: flex; align-items: center; gap: 10px; min-width: 140px; }
+  .tw-notebook .tw-roster-count svg { width: 24px; height: 24px; color: var(--workspace-accent); }
+  .tw-notebook .tw-roster-count > div { display: flex; flex-direction: column; }
+  .tw-notebook .tw-roster-count strong { font-size: 23px; line-height: 1.15; color: var(--workspace-text); }
+  .tw-notebook .tw-roster-count span { font-size: 11px; color: var(--workspace-muted); }
+  .tw-notebook .tw-check-progress { flex: 1 1 150px; min-width: 0; max-width: 320px; }
+  .tw-notebook .tw-check-progress > div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; color: var(--workspace-muted); font-size: 11px; }
+  .tw-notebook .tw-check-progress strong { color: var(--workspace-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tw-notebook progress { width: 100%; height: 5px; appearance: none; border: none; border-radius: 20px; overflow: hidden; background: var(--workspace-line); color: var(--workspace-accent); }
+  .tw-notebook progress::-webkit-progress-bar { background: var(--workspace-line); border-radius: 20px; }
+  .tw-notebook progress::-webkit-progress-value { background: var(--workspace-accent); border-radius: 20px; transition: width .18s ease; }
+  .tw-notebook progress::-moz-progress-bar { background: var(--workspace-accent); border-radius: 20px; }
+  .tw-notebook .tw-evaluation { display: flex; flex-direction: column; gap: 14px; }
+  .tw-notebook .tw-evaluation > * { margin-top: 0 !important; margin-bottom: 0 !important; }
+  .tw-notebook .tw-sheet-tools { display: flex; flex-wrap: wrap; gap: 12px; }
+  .tw-notebook .tw-sheet-tools > * { flex: 1 1 320px; min-width: 0; }
+  .tw-notebook .tw-tool-panel:has(> button[aria-expanded="true"]) { flex-basis: 100%; }
+  .tw-notebook .tw-tool-panel { border: 1px solid var(--workspace-line); border-radius: 12px; background: var(--workspace-surface); padding: 13px 15px; }
+  .tw-notebook .tw-tool-toggle h3 { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+  .tw-notebook .tw-tool-icon { width: 26px; height: 26px; border-radius: 7px; }
+  .tw-notebook .tw-tool-icon svg { width: 15px; height: 15px; }
+  .tw-notebook .tw-tool-toggle > div { min-width: 0; }
+  .tw-notebook .tw-tool-toggle > span { flex-shrink: 0; border-color: var(--workspace-line); color: var(--workspace-accent); font-weight: 650; background: var(--workspace-soft); }
+  .tw-notebook .tw-eval-toolbar > div { flex-wrap: wrap; }
+  .tw-notebook .tw-eval-toolbar input { min-width: 150px; }
+  .tw-notebook .tw-eval-table { border-radius: 12px; border-color: var(--workspace-line); }
+  .tw-notebook .tw-eval-table thead { background: var(--workspace-soft); }
+  .tw-notebook .tw-eval-table tbody tr:nth-child(even) { background: var(--workspace-soft); }
+  .tw-notebook .tw-eval-table tbody tr:hover, .tw-notebook .tw-eval-table tbody tr:focus-within { background: var(--workspace-hover); }
+  .tw-notebook .tw-eval-table tbody td { font-size: 12px; }
+  .tw-notebook .tw-eval-table input[type="checkbox"] { vertical-align: middle; cursor: pointer; }
+  .tw-notebook .tw-eval-table tbody input:not([type="checkbox"]), .tw-notebook .tw-eval-table tbody select { height: 36px; border-radius: 8px; }
+  .tw-notebook .tw-eval-table tbody textarea { min-height: 46px; height: auto; border-radius: 8px; }
+  .tw-notebook .tw-evaluation[data-density="compact"] .tw-eval-table tbody td { padding-top: 5px; padding-bottom: 5px; }
+  .tw-notebook .tw-evaluation[data-density="compact"] .tw-eval-table tbody input:not([type="checkbox"]), .tw-notebook .tw-evaluation[data-density="compact"] .tw-eval-table tbody select { height: 30px; }
+}
+@media screen and (min-width: 768px) and (max-width: 1100px) {
+  .tw-notebook .tw-note-filters > div { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .tw-notebook .tw-eval-toolbar > div { flex-wrap: wrap; }
+  .tw-notebook .tw-eval-toolbar input { flex-basis: 100%; }
+  .tw-notebook[data-editor="true"] .tw-hero > div { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tw-workspace .tw-hero button, .tw-workspace .tw-panel button, .tw-workspace progress::-webkit-progress-value { transition: none !important; transform: none !important; }
+}

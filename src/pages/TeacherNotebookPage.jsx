@@ -17,6 +17,8 @@ import {
   syncNotebookMarks,
 } from "../services/notebookService";
 import GroupPresentationEditor from "../components/notebook/GroupPresentationEditor";
+import { WorkspaceIcon, WorkspaceMetric } from "../components/TeacherWorkspaceUI";
+import "./TeacherWorkspace.css";
 
 const TYPE_LABELS = {
   evaluation: "Evaluation Sheet",
@@ -482,14 +484,22 @@ export default function TeacherNotebookPage() {
 
   const updateSelectedNote = (patchOrFn) => setSelectedNote((prev) => prev ? { ...prev, ...(typeof patchOrFn === "function" ? patchOrFn(prev) : patchOrFn) } : prev);
 
+  const noteCounts = useMemo(() => notes.reduce((counts, note) => {
+    const type = note.type || "simple";
+    counts[type] = (counts[type] || 0) + 1;
+    return counts;
+  }, {}), [notes]);
+  const selectNoteType = (value) => { setTypeFilter(value); if (value === "checklist") setCourseFilter("all"); };
+  const resetNotebookFilters = () => { setQuery(""); setTypeFilter("all"); setSemesterFilter("all"); setCourseFilter("all"); };
+
   return (
-    <div className="min-w-0 max-w-full space-y-5 overflow-x-hidden text-slate-900 dark:text-slate-100">
-      <section className="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-gradient-to-br from-white via-slate-50 to-indigo-50 p-5 shadow-sm dark:border-slate-800 dark:from-slate-950 dark:via-slate-900 dark:to-slate-900 sm:p-6">
+    <div className="tw-workspace tw-notebook min-w-0 max-w-full space-y-5 overflow-x-hidden text-slate-900 dark:text-slate-100" data-editor={Boolean(selectedNote)}>
+      <section className="tw-hero relative overflow-hidden rounded-3xl border border-slate-200/80 bg-gradient-to-br from-white via-slate-50 to-indigo-50 p-5 shadow-sm dark:border-slate-800 dark:from-slate-950 dark:via-slate-900 dark:to-slate-900 sm:p-6">
         <div className="relative flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div>
-            <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-violet-200 bg-white/80 px-3 py-1 text-xs font-semibold text-violet-700 dark:border-violet-500/20 dark:bg-violet-500/10 dark:text-violet-300">Teacher Notebook</div>
-            <h1 className="text-2xl font-semibold tracking-tight text-slate-950 dark:text-white sm:text-3xl">Notebook, Evaluation Sheets & Checklists</h1>
-            <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600 dark:text-slate-300">Keep course evaluations and notes together, while personal checklists stay independent from courses and semesters.</p>
+            <div className="tw-notebook-kicker mb-3 inline-flex items-center gap-2 rounded-full border border-violet-200 bg-white/80 px-3 py-1 text-xs font-semibold text-violet-700 dark:border-violet-500/20 dark:bg-violet-500/10 dark:text-violet-300"><span className="hidden md:inline-flex"><WorkspaceIcon name="book" /></span>Teacher Notebook</div>
+            <h1 className="text-2xl font-semibold tracking-tight text-slate-950 dark:text-white sm:text-3xl"><span className="md:hidden">Notebook, Evaluation Sheets &amp; Checklists</span><span className="hidden md:inline">Notebook workspace</span></h1>
+            <p className="tw-notebook-description mt-2 max-w-3xl text-sm leading-6 text-slate-600 dark:text-slate-300">Keep course evaluations and notes together, while personal checklists stay independent from courses and semesters.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => setShowChecklistModal(true)} className="inline-flex items-center justify-center gap-2 rounded-2xl border border-violet-200 bg-white px-4 py-3 text-sm font-bold text-violet-700 shadow-sm transition hover:border-violet-300 hover:bg-violet-50 dark:border-violet-500/30 dark:bg-slate-950 dark:text-violet-300">✓ Create Checklist</button>
@@ -501,17 +511,24 @@ export default function TeacherNotebookPage() {
       {selectedNote ? (
         <NotebookEditor note={selectedNote} courses={courses} saveStatus={saveStatus} onBack={() => setSelectedNote(null)} onChange={updateSelectedNote} onDelete={() => handleDelete(selectedNote)} onRefreshStudents={handleRefreshStudents} refreshingStudents={refreshingStudents} />
       ) : (
-        <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950">
-          <div className="border-b border-slate-200 p-4 dark:border-slate-800 sm:p-5">
-            <div className="grid gap-3 lg:grid-cols-[1fr_180px_190px_260px]">
-              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search title, course, checklist..." className="input-soft" />
-              <select value={typeFilter} onChange={(e) => { const value = e.target.value; setTypeFilter(value); if (value === "checklist") { setCourseFilter("all"); } }} className="input-soft"><option value="all">All Templates</option><option value="evaluation">Evaluation</option><option value="simple">Simple Notes</option><option value="checklist">Checklists</option></select>
-              <select value={semesterFilter || "all"} onChange={(e) => setSemesterFilter(e.target.value)} className="input-soft"><option value="all">All Semesters</option>{semesterOptions.map((key) => <option key={key} value={key}>{semesterLabelFromKey(key)}</option>)}</select>
-              <select value={courseFilter} onChange={(e) => setCourseFilter(e.target.value)} className="input-soft"><option value="all">All Courses</option>{courseOptions.map((course) => <option key={getCourseId(course)} value={getCourseId(course)}>{formatCourseLabel(course)}</option>)}</select>
+        <section className="tw-panel overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950">
+          <div className="hidden md:block tw-library-overview">
+            <div className="tw-overview-heading"><strong>Library overview</strong><span>All semesters · select a type to filter</span></div>
+            <div className="tw-metrics tw-note-metrics">
+              {[["all", "All notes", "layers"], ["evaluation", "Evaluation sheets", "table"], ["simple", "Simple notes", "file"], ["checklist", "Checklists", "checklist"]].map(([type, label, icon]) => <WorkspaceMetric key={type} label={label} icon={icon} value={loading || error ? "—" : type === "all" ? notes.length : noteCounts[type] || 0} active={typeFilter === type} onClick={() => selectNoteType(type)} />)}
             </div>
           </div>
+          <div className="tw-note-filters border-b border-slate-200 p-4 dark:border-slate-800 sm:p-5">
+            <div className="grid gap-3 lg:grid-cols-[1fr_180px_190px_260px]">
+              <label className="tw-note-search relative min-w-0"><span className="hidden md:flex tw-search-icon"><WorkspaceIcon name="search" /></span><input aria-label="Search notebook" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search title, course, checklist..." className="input-soft" /></label>
+              <select aria-label="Notebook template" value={typeFilter} onChange={(e) => selectNoteType(e.target.value)} className="input-soft"><option value="all">All Templates</option><option value="evaluation">Evaluation</option><option value="simple">Simple Notes</option><option value="checklist">Checklists</option></select>
+              <select aria-label="Notebook semester" value={semesterFilter || "all"} onChange={(e) => setSemesterFilter(e.target.value)} className="input-soft"><option value="all">All Semesters</option>{semesterOptions.map((key) => <option key={key} value={key}>{semesterLabelFromKey(key)}</option>)}</select>
+              <select aria-label="Notebook course" value={courseFilter} onChange={(e) => setCourseFilter(e.target.value)} className="input-soft"><option value="all">All Courses</option>{courseOptions.map((course) => <option key={getCourseId(course)} value={getCourseId(course)}>{formatCourseLabel(course)}</option>)}</select>
+            </div>
+          </div>
+          <div className="tw-list-heading hidden md:flex"><div><strong>Your documents</strong><span>{loading ? "Loading…" : error ? "Could not load documents" : `${filteredNotes.length} of ${notes.length} documents`}</span></div><button type="button" className="tw-quiet" onClick={resetNotebookFilters}><WorkspaceIcon name="reset" /> Clear filters</button></div>
           {loading ? <div className="p-10 text-center text-sm text-slate-500">Loading notebook...</div> : error ? <div className="p-10 text-center text-red-600">{error}</div> : filteredNotes.length === 0 ? <EmptyNotebook onCreate={() => setShowCreateModal(true)} onCreateChecklist={() => setShowChecklistModal(true)} /> : (
-            <div className="overflow-x-auto">
+            <div className="tw-note-table overflow-x-auto">
               <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
                 <thead className="bg-slate-50 dark:bg-slate-900/70"><tr className="text-left text-[11px] uppercase tracking-wide text-slate-500"><th className="px-4 py-3">Title</th><th className="px-4 py-3">Type</th><th className="px-4 py-3">Course</th><th className="px-4 py-3">Date</th><th className="px-4 py-3 text-right">Actions</th></tr></thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800">{filteredNotes.map((note) => <NoteRow key={getNoteId(note)} note={note} openingId={openingId} onOpen={() => openNote(note)} onDelete={() => handleDelete(note)} />)}</tbody>
@@ -529,7 +546,7 @@ export default function TeacherNotebookPage() {
 
 function NoteRow({ note, openingId, onOpen, onDelete }) {
   const isGroup = note.type === "evaluation" && normalizeSettings(note.settings).groupWise;
-  return <tr onClick={onOpen} className="cursor-pointer text-sm transition hover:bg-slate-50 dark:hover:bg-slate-900/60"><td className="px-4 py-4"><div className="font-semibold text-slate-900 dark:text-white">{note.title || "Untitled"}</div><div className="mt-1 text-xs text-slate-500">{note.time || "--:--"}</div></td><td className="px-4 py-4"><TypeBadge type={note.type} groupWise={isGroup} /></td><td className="px-4 py-4 text-slate-600 dark:text-slate-300">{formatNoteCourseLabel(note)}</td><td className="px-4 py-4 text-slate-600 dark:text-slate-300">{note.date || "-"}</td><td className="px-4 py-4"><div className="flex justify-end gap-2"><button type="button" onClick={(e) => { e.stopPropagation(); onOpen(); }} className="rounded-xl border border-violet-200 px-3 py-2 text-xs font-bold text-violet-700 dark:border-violet-500/30 dark:text-violet-300">{openingId === getNoteId(note) ? "Opening..." : "Open"}</button><button type="button" onClick={(e) => { e.stopPropagation(); onDelete(); }} className="rounded-xl border border-red-200 px-3 py-2 text-xs font-bold text-red-600 dark:border-red-500/30 dark:text-red-300">Delete</button></div></td></tr>;
+  return <tr onClick={onOpen} className="cursor-pointer text-sm transition hover:bg-slate-50 dark:hover:bg-slate-900/60"><td className="px-4 py-4"><div className="tw-document-cell"><span className="tw-document-icon hidden md:flex"><WorkspaceIcon name={note.type === "evaluation" ? "table" : note.type === "checklist" ? "checklist" : "file"} /></span><div className="min-w-0"><div className="font-semibold text-slate-900 dark:text-white">{note.title || "Untitled"}</div><div className="mt-1 text-xs text-slate-500">{note.time || "--:--"}</div></div></div></td><td className="px-4 py-4"><TypeBadge type={note.type} groupWise={isGroup} /></td><td className="px-4 py-4 text-slate-600 dark:text-slate-300">{formatNoteCourseLabel(note)}</td><td className="px-4 py-4 text-slate-600 dark:text-slate-300">{note.date || "-"}</td><td className="px-4 py-4"><div className="flex justify-end gap-2"><button type="button" onClick={(e) => { e.stopPropagation(); onOpen(); }} className="rounded-xl border border-violet-200 px-3 py-2 text-xs font-bold text-violet-700 dark:border-violet-500/30 dark:text-violet-300">{openingId === getNoteId(note) ? "Opening..." : "Open"}</button><button type="button" onClick={(e) => { e.stopPropagation(); onDelete(); }} className="rounded-xl border border-red-200 px-3 py-2 text-xs font-bold text-red-600 dark:border-red-500/30 dark:text-red-300">Delete</button></div></td></tr>;
 }
 
 function EmptyNotebook({ onCreate, onCreateChecklist }) {
@@ -741,17 +758,17 @@ function NotebookEditor({ note, courses, saveStatus, onBack, onChange, onDelete,
   const selectedCourse = note.course || courses.find((c) => getCourseId(c) === getCourseId(note.courseId || note.course));
   const checklistItems = normalizeChecklistItems(note.checklistItems);
   return (
-    <section className="rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950">
-      <div className="border-b border-slate-200 p-4 dark:border-slate-800 sm:p-5">
+    <section className="tw-panel tw-editor rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950">
+      <div className="tw-editor-header border-b border-slate-200 p-4 dark:border-slate-800 sm:p-5">
         <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
           <div className="min-w-0 flex-1">
             <button type="button" onClick={onBack} className="mb-3 rounded-2xl border border-slate-200 px-3 py-2 text-xs font-black dark:border-slate-800">← Back to list</button>
-            <div className="flex flex-wrap gap-2"><TypeBadge type={type} groupWise={groupWise} /><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-black text-slate-600 dark:bg-slate-900 dark:text-slate-300">{saveStatus}</span></div>
-            <input value={note.title || ""} onChange={(e) => onChange({ title: e.target.value })} className="mt-3 w-full rounded-2xl border border-transparent bg-transparent text-2xl font-semibold tracking-tight text-slate-950 outline-none focus:border-violet-300 focus:px-3 dark:text-white sm:text-3xl" />
+            <div className="flex flex-wrap gap-2"><TypeBadge type={type} groupWise={groupWise} /><span role="status" data-save-state={saveStatus} className="tw-save-state rounded-full bg-slate-100 px-3 py-1 text-xs font-black text-slate-600 dark:bg-slate-900 dark:text-slate-300">{saveStatus}</span></div>
+            <input aria-label="Document title" value={note.title || ""} onChange={(e) => onChange({ title: e.target.value })} className="tw-editor-title mt-3 w-full rounded-2xl border border-transparent bg-transparent text-2xl font-semibold tracking-tight text-slate-950 outline-none focus:border-violet-300 focus:px-3 dark:text-white sm:text-3xl" />
             <p className="mt-1 text-sm text-slate-500">{isChecklist ? `${checklistItems.length} item${checklistItems.length === 1 ? "" : "s"} • Independent from courses` : note.courseScope === "all" ? formatNoteCourseLabel(note) : formatCourseLabel(selectedCourse)}</p>
           </div>
           <div className="space-y-2">
-            {!isChecklist && <div className="flex gap-2"><input type="date" value={note.date || todayInput()} onChange={(e) => onChange({ date: e.target.value })} className="input-soft w-40" /><input type="time" value={note.time || timeInput()} onChange={(e) => onChange({ time: e.target.value })} className="input-soft w-32" /></div>}
+            {!isChecklist && <div className="flex gap-2"><input aria-label="Document date" type="date" value={note.date || todayInput()} onChange={(e) => onChange({ date: e.target.value })} className="input-soft w-40" /><input aria-label="Document time" type="time" value={note.time || timeInput()} onChange={(e) => onChange({ time: e.target.value })} className="input-soft w-32" /></div>}
             <div className="flex flex-wrap justify-end gap-2">
               {type === "evaluation" && <button type="button" onClick={onRefreshStudents} disabled={refreshingStudents} className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-black text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-300">{refreshingStudents ? "Refreshing..." : groupWise ? "Refresh Member List" : "Refresh Students"}</button>}
               {type === "evaluation" && !groupWise && <><button type="button" onClick={() => exportEvaluationExcel(note)} className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-black text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">Excel</button><button type="button" onClick={() => exportEvaluationPdf(note)} className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-black text-rose-700 hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">PDF</button><button type="button" onClick={() => printEvaluationPdf(note)} className="rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-black text-violet-700 hover:bg-violet-100 dark:border-violet-500/30 dark:bg-violet-500/10 dark:text-violet-300">Print</button></>}
@@ -976,6 +993,7 @@ function EvaluationEditor({ note, onChange }) {
   const rows = Array.isArray(note.evaluationRows) ? note.evaluationRows : [];
   const [search, setSearch] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [compactRows, setCompactRows] = useState(false);
   const blankFields = settings.includeBlankFields ? settings.blankFields : [];
   const mcqFields = settings.includeMcq ? settings.mcqFields : [];
   const checkboxFields = settings.includeCheckbox ? settings.checkboxFields : [];
@@ -1033,7 +1051,7 @@ function EvaluationEditor({ note, onChange }) {
       return <td key={column.id} className="px-4 py-3"><select value={getRowMcqValue(row, column.field, column.fieldIndex)} onChange={(event) => updateMcq(rowIndex, column.field, column.fieldIndex, event.target.value)} className="input-soft min-w-40"><option value="">Select</option>{(column.field.options || []).map((option, optionIndex) => <option key={`${column.field.id}-${optionIndex}`} value={option}>{displayText(option, `Option ${optionIndex + 1}`)}</option>)}</select></td>;
     }
     if (column.type === "checkbox") {
-      return <td key={column.id} className="px-4 py-3 text-center"><input type="checkbox" checked={getRowCheckboxValue(row, column.field)} onChange={(event) => updateCheckbox(rowIndex, column.field, event.target.checked)} className="h-5 w-5 accent-violet-600" /></td>;
+      return <td key={column.id} className="px-4 py-3 text-center"><input aria-label={`${column.label} for ${row.roll || row.name || `row ${rowIndex + 1}`}`} type="checkbox" checked={getRowCheckboxValue(row, column.field)} onChange={(event) => updateCheckbox(rowIndex, column.field, event.target.checked)} className="h-5 w-5 accent-violet-600" /></td>;
     }
     if (column.type === "feedback") {
       return <td key={column.id} className="px-4 py-3"><textarea value={row.feedback || ""} onChange={(event) => updateRow(rowIndex, { feedback: event.target.value })} rows={2} className="input-soft min-w-[260px]" placeholder="Write feedback..." /></td>;
@@ -1046,11 +1064,19 @@ function EvaluationEditor({ note, onChange }) {
   };
 
   return (
-    <div className="space-y-5 p-4 sm:p-5">
-      <div className="rounded-3xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-900/60">
-        <button type="button" onClick={() => setSettingsOpen((value) => !value)} className="flex w-full items-center justify-between gap-3">
+    <div className="tw-evaluation space-y-5 p-4 sm:p-5" data-density={compactRows ? "compact" : "comfortable"}>
+      <div className="tw-sheet-overview hidden md:flex" aria-label="Evaluation sheet overview">
+        <div className="tw-roster-count"><WorkspaceIcon name="users" /><div><strong>{rows.length}</strong><span>Students in sheet</span></div></div>
+        {visibleColumns.filter(column => column.type === "checkbox").map(column => {
+          const completed = rows.filter(row => getRowCheckboxValue(row, column.field)).length;
+          return <div className="tw-check-progress" key={column.id}><div><span>{column.label}</span><strong>{completed}/{rows.length}</strong></div><progress aria-label={`${column.label} completed`} max={rows.length || 1} value={completed} /></div>;
+        })}
+      </div>
+      <div className="tw-sheet-tools">
+      <div className="tw-tool-panel rounded-3xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-900/60">
+        <button type="button" onClick={() => setSettingsOpen((value) => !value)} aria-expanded={settingsOpen} className="tw-tool-toggle flex w-full items-center justify-between gap-3">
           <div className="text-left">
-            <h3 className="text-sm font-black text-slate-950 dark:text-white">Sheet Settings</h3>
+            <h3 className="text-sm font-black text-slate-950 dark:text-white"><span className="tw-tool-icon hidden md:inline-flex"><WorkspaceIcon name="settings" /></span>Sheet Settings</h3>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Adjust fields and move visible columns without losing entered data.</p>
           </div>
           <span className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-black dark:border-slate-700">{settingsOpen ? "Hide" : "Show"}</span>
@@ -1064,10 +1090,12 @@ function EvaluationEditor({ note, onChange }) {
         <NotebookMarksSyncPanel note={note} />
       )}
 
-      <div className="overflow-hidden rounded-3xl border border-slate-200 dark:border-slate-800">
-        <div className="border-b border-slate-200 p-3 dark:border-slate-800">
+      </div>
+      <div className="tw-eval-table overflow-hidden rounded-3xl border border-slate-200 dark:border-slate-800">
+        <div className="tw-eval-toolbar border-b border-slate-200 p-3 dark:border-slate-800">
           <div className="flex items-center gap-3">
-            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search roll, name, course, fields or feedback..." className="input-soft flex-1" />
+            <input aria-label="Search evaluation rows" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search roll, name, course, fields or feedback..." className="input-soft flex-1 min-w-0" />
+            <div className="tw-segment hidden md:flex" role="group" aria-label="Row density"><button type="button" aria-pressed={!compactRows} onClick={() => setCompactRows(false)}>Comfortable</button><button type="button" aria-pressed={compactRows} onClick={() => setCompactRows(true)}>Compact</button></div>
             <span className="shrink-0 rounded-xl bg-slate-100 px-3 py-2 text-xs font-black text-slate-500 dark:bg-slate-900 dark:text-slate-400">{filtered.length}/{rows.length}</span>
           </div>
         </div>
@@ -1080,6 +1108,7 @@ function EvaluationEditor({ note, onChange }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+              {filtered.length === 0 && <tr className="hidden md:table-row"><td colSpan={visibleColumns.length + 1} className="p-8 text-center text-sm text-slate-500">{rows.length ? "No students match your search." : "No students in this sheet yet."}</td></tr>}
               {filtered.map(({ row, index }, viewIndex) => (
                 <tr key={`${row.course || ""}-${row.roll || "row"}-${index}`} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/50">
                   <td className="px-4 py-3 text-slate-400">{viewIndex + 1}</td>
@@ -1299,10 +1328,10 @@ function NotebookMarksSyncPanel({ note, embedded = false }) {
   }
 
   return (
-    <div className="rounded-3xl border border-emerald-200 bg-emerald-50/60 p-4 dark:border-emerald-500/20 dark:bg-emerald-500/5">
-      <button type="button" onClick={() => setOpen((value) => !value)} className="flex w-full items-center justify-between gap-3 text-left">
+    <div className="tw-tool-panel rounded-3xl border border-emerald-200 bg-emerald-50/60 p-4 dark:border-emerald-500/20 dark:bg-emerald-500/5">
+      <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open} className="tw-tool-toggle flex w-full items-center justify-between gap-3 text-left">
         <div>
-          <h3 className="text-sm font-black text-slate-950 dark:text-white">Marks Sync</h3>
+          <h3 className="text-sm font-black text-slate-950 dark:text-white"><span className="tw-tool-icon hidden md:inline-flex"><WorkspaceIcon name="sync" /></span>Marks Sync</h3>
           <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{syncDescription}</p>
         </div>
         <span className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs font-black text-emerald-700 dark:border-emerald-500/30 dark:bg-slate-950 dark:text-emerald-300">{open ? "Hide" : "Show"}</span>

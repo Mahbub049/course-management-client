@@ -13,6 +13,8 @@ import {
   getProgramsForShift,
 } from "../constants/bubtAcademicPrograms";
 import Swal from "sweetalert2";
+import { WorkspaceIcon, WorkspaceMetric } from "../components/TeacherWorkspaceUI";
+import "./TeacherWorkspace.css";
 
 export default function TeacherCoursesPage() {
   const navigate = useNavigate();
@@ -34,6 +36,7 @@ export default function TeacherCoursesPage() {
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState("all"); // all | theory | lab | hybrid
   const [semesterFilter, setSemesterFilter] = useState("all");
+  const [desktopView, setDesktopView] = useState("list");
 
   const yearOptions = useMemo(() => {
     const current = new Date().getFullYear();
@@ -452,12 +455,20 @@ export default function TeacherCoursesPage() {
     });
   }, [courses, query, semesterFilter, typeFilter, viewMode]);
 
+  const courseCounts = useMemo(() => courses.reduce((counts, course) => {
+    const type = String(course.courseType || "theory").toLowerCase();
+    counts[type] = (counts[type] || 0) + 1;
+    return counts;
+  }, {}), [courses]);
+  const resetFilters = () => { setQuery(""); setTypeFilter("all"); setSemesterFilter("all"); };
+
   return (
-    <div className="space-y-4 text-slate-900 dark:text-slate-100">
-      <section className="relative overflow-hidden rounded-2xl border border-slate-200/80 bg-gradient-to-r from-white via-slate-50 to-indigo-50 shadow-sm dark:border-slate-800 dark:from-slate-950 dark:via-slate-900 dark:to-indigo-950/20">
+    <div className="tw-workspace tw-courses space-y-4 text-slate-900 dark:text-slate-100" data-view={desktopView}>
+      <section className="tw-hero relative overflow-hidden rounded-2xl border border-slate-200/80 bg-gradient-to-r from-white via-slate-50 to-indigo-50 shadow-sm dark:border-slate-800 dark:from-slate-950 dark:via-slate-900 dark:to-indigo-950/20">
         <div className="relative p-4 sm:p-5">
           <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
             <div className="min-w-0">
+              <div className="tw-eyebrow hidden md:flex"><WorkspaceIcon name="layers" /> Academic workspace / Courses</div>
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-primary-600 text-white shadow-sm">
                   <BookIcon />
@@ -493,11 +504,18 @@ export default function TeacherCoursesPage() {
             </div>
           </div>
 
-          <div className={`mt-4 grid grid-cols-1 gap-3 ${viewMode === "archived" ? "xl:grid-cols-[auto_minmax(0,1fr)_220px_240px]" : "xl:grid-cols-[auto_minmax(0,1fr)_260px]"}`}>
+          <div className="tw-metrics hidden md:grid" aria-label="Course counts for current collection">
+            <WorkspaceMetric icon="layers" label={viewMode === "archived" ? "Archived courses" : "Active courses"} value={loadingCourses || courseError ? "—" : courses.length} active={typeFilter === "all"} onClick={() => setTypeFilter("all")} />
+            {[["theory", "Theory", "book"], ["lab", "Laboratory", "flask"], ["hybrid", "Hybrid", "layers"], ["self_study", "Self study", "file"]].map(([type, label, icon]) => (
+              <WorkspaceMetric key={type} icon={icon} label={label} value={loadingCourses || courseError ? "—" : courseCounts[type] || 0} active={typeFilter === type} onClick={() => setTypeFilter(type)} />
+            ))}
+          </div>
+          <div className={`tw-course-filters mt-4 grid grid-cols-1 gap-3 ${viewMode === "archived" ? "xl:grid-cols-[auto_minmax(0,1fr)_220px_240px]" : "xl:grid-cols-[auto_minmax(0,1fr)_260px]"}`}>
             <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white/80 p-1 shadow-sm dark:border-slate-700 dark:bg-slate-950/70">
               <button
                 type="button"
                 onClick={() => setViewMode("active")}
+                aria-pressed={viewMode === "active"}
                 className={`rounded-lg px-4 py-2 text-xs font-semibold transition ${viewMode === "active" ? "bg-slate-900 text-white shadow-sm dark:bg-primary-600" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"}`}
               >
                 My Courses
@@ -505,6 +523,7 @@ export default function TeacherCoursesPage() {
               <button
                 type="button"
                 onClick={() => setViewMode("archived")}
+                aria-pressed={viewMode === "archived"}
                 className={`rounded-lg px-4 py-2 text-xs font-semibold transition ${viewMode === "archived" ? "bg-slate-900 text-white shadow-sm dark:bg-primary-600" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"}`}
               >
                 Archived
@@ -516,12 +535,14 @@ export default function TeacherCoursesPage() {
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
+                aria-label="Search courses"
                 placeholder="Search code, title, intake, section, semester..."
                 className="h-11 w-full rounded-xl border border-slate-200 bg-white/90 pl-10 pr-4 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-primary-500 focus:ring-4 focus:ring-primary-500/10 dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100 dark:placeholder:text-slate-500"
               />
             </label>
 
             <select
+              aria-label="Course type"
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
               className="h-11 w-full rounded-xl border border-slate-200 bg-white/90 px-4 text-sm text-slate-900 shadow-sm outline-none transition focus:border-primary-500 focus:ring-4 focus:ring-primary-500/10 dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100"
@@ -559,7 +580,7 @@ export default function TeacherCoursesPage() {
         </div>
       )}
 
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950/80">
+      <section className="tw-panel overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950/80">
         <div className="border-b border-slate-100 px-4 py-4 sm:px-5 dark:border-slate-800">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
@@ -571,13 +592,12 @@ export default function TeacherCoursesPage() {
                 <span className="font-semibold">{courses.length}</span>
               </p>
             </div>
-            <div className="hidden md:flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-              <span className="rounded-full border border-slate-200 px-3 py-1 dark:border-slate-700">
-                Desktop table
-              </span>
-              <span className="rounded-full border border-slate-200 px-3 py-1 dark:border-slate-700">
-                Mobile cards
-              </span>
+            <div className="hidden md:flex items-center flex-wrap justify-end gap-3">
+              {(query || typeFilter !== "all" || semesterFilter !== "all") && <button type="button" className="tw-quiet" onClick={resetFilters}><WorkspaceIcon name="reset" /> Clear filters</button>}
+              <div className="tw-segment" role="group" aria-label="Course layout">
+                <button type="button" aria-pressed={desktopView === "list"} onClick={() => setDesktopView("list")}><WorkspaceIcon name="list" /> List</button>
+                <button type="button" aria-pressed={desktopView === "grid"} onClick={() => setDesktopView("grid")}><WorkspaceIcon name="grid" /> Grid</button>
+              </div>
             </div>
           </div>
         </div>
@@ -612,7 +632,7 @@ export default function TeacherCoursesPage() {
           </div>
         ) : (
           <>
-            <div className="hidden w-full overflow-x-auto md:block">
+            <div className="tw-course-table hidden w-full overflow-x-auto md:block">
               <table className="w-full min-w-[960px] table-fixed text-sm">
                 <colgroup>
                   <col className="w-[110px]" />
@@ -669,7 +689,7 @@ export default function TeacherCoursesPage() {
               </table>
             </div>
 
-            <div className="grid gap-4 p-4 md:hidden">
+            <div className="tw-course-cards grid gap-4 p-4 md:hidden">
               {filteredCourses.map((c) => (
                 <MobileCourseCard
                   key={c.id}
@@ -1062,20 +1082,20 @@ function DesktopCourseRow({
   const { badgeClass, label } = getCourseTypeMeta(course.courseType);
 
   return (
-    <tr className="transition hover:bg-slate-50 dark:hover:bg-slate-900/60">
+    <tr className="tw-course-row transition hover:bg-slate-50 dark:hover:bg-slate-900/60">
       <td className="whitespace-nowrap px-4 py-4 font-semibold text-slate-900 dark:text-slate-100">
-        {course.code}
+        <span className="tw-course-code">{course.code}</span>
       </td>
 
       <td className="px-4 py-4">
         <button
           type="button"
           onClick={() => openCourse(course)}
-          className="block w-full min-w-0 text-left"
+          className="tw-course-title block w-full min-w-0 text-left"
           title="Open course"
         >
           <div className="flex min-w-0 items-center gap-2">
-            <span className="truncate font-medium text-slate-900 transition hover:text-primary-700 dark:text-slate-100 dark:hover:text-primary-300">
+            <span className="tw-course-name truncate font-medium text-slate-900 transition hover:text-primary-700 dark:text-slate-100 dark:hover:text-primary-300">
               {course.title}
             </span>
             <span
@@ -1084,7 +1104,7 @@ function DesktopCourseRow({
               {label}
             </span>
           </div>
-          <div className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">
+          <div className="tw-course-duplicate mt-1 truncate text-xs text-slate-500 dark:text-slate-400">
             {course.semester || "-"} • {course.year || "-"} • Intake {course.intake || "-"} • Section {course.section || "-"}
           </div>
         </button>
@@ -1188,7 +1208,7 @@ function MobileCourseCard({
   const { badgeClass, label } = getCourseTypeMeta(course.courseType);
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900/70">
+    <div className="tw-course-card rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900/70">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
