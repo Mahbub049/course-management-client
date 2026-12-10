@@ -83,6 +83,71 @@ export default function TeacherDashboard() {
   if (role !== "teacher") return null;
 
   return (
+    <>
+      <section className="space-y-4 md:hidden">
+        <div className="overflow-hidden rounded-3xl border border-slate-200/80 bg-gradient-to-br from-white via-violet-50/70 to-sky-50/70 p-4 shadow-sm dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-violet-600 dark:text-violet-300">
+            {time.greeting}
+          </p>
+          <h1 className="mt-2 break-words text-xl font-bold tracking-tight text-slate-950 dark:text-white">
+            {teacherName}
+          </h1>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <MobileCountCard
+            title="Pending Issues"
+            value={numberLabel(data.issues, issues.length)}
+            icon={<AlertIcon />}
+            accent="amber"
+          />
+          <MobileCountCard
+            title="Counselling"
+            value={numberLabel(data.counselling, bookings.length)}
+            icon={<MessageIcon />}
+            accent="emerald"
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <MobileActionButton
+            title="Attendance"
+            icon={<CheckIcon />}
+            onClick={() => navigate("/teacher/attendance")}
+            accent="emerald"
+          />
+          <MobileActionButton
+            title="Notebook"
+            icon={<SheetIcon />}
+            onClick={() => navigate("/teacher/notebook")}
+            accent="violet"
+          />
+          <MobileActionButton
+            title="Counselling"
+            icon={<MessageIcon />}
+            onClick={() => navigate("/teacher/counselling")}
+            accent="sky"
+          />
+          <MobileActionButton
+            title="Courses"
+            icon={<BookIcon />}
+            onClick={() => navigate("/teacher/courses")}
+            accent="indigo"
+          />
+        </div>
+
+        <UpcomingScheduleCard
+          items={schedule}
+          loading={scheduleLoading && schedule.length === 0}
+          error={scheduleError}
+          now={time.calendarDate}
+          compact
+          onOpenCalendar={() => navigate("/academic-calendar")}
+          onOpenItem={setSelectedScheduleItem}
+        />
+      </section>
+
+      <div className="hidden md:block">
     <div className="teacher-dash">
       <section className="td-hero td-panel">
         <div className="td-intro">
@@ -151,8 +216,158 @@ export default function TeacherDashboard() {
           <p className="td-attention-footer"><span className="td-live-dot" /> {loading ? "Updating requests…" : !available(data.issues) || !available(data.counselling) ? "Some request data unavailable" : issues.length + bookings.length === 0 ? "You're all caught up" : `${issues.length + bookings.length} requests to review`}</p>
         </section>
       </div>
-      {selectedScheduleItem && <DashboardCalendarDetailModal item={selectedScheduleItem} onClose={() => setSelectedScheduleItem(null)} />}
     </div>
+      </div>
+      {selectedScheduleItem && <DashboardCalendarDetailModal item={selectedScheduleItem} onClose={() => setSelectedScheduleItem(null)} />}
+    </>
+  );
+}
+
+function UpcomingScheduleCard({
+  items,
+  loading,
+  error = false,
+  now,
+  onOpenCalendar,
+  onOpenItem,
+  compact = false,
+}) {
+  const typeStyles = {
+    Task: "bg-emerald-500",
+    Exam: "bg-amber-500",
+    Event: "bg-blue-500",
+    Holiday: "bg-rose-500",
+    Class: "bg-violet-500",
+    Result: "bg-indigo-500",
+    Attendance: "bg-cyan-500",
+    Other: "bg-slate-500",
+  };
+
+  return (
+    <section className={`relative overflow-hidden rounded-[28px] border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900 ${compact ? "p-4" : "p-5 sm:p-6"}`}>
+      <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-violet-200/35 blur-3xl dark:bg-violet-500/10" />
+      <div className="relative">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-violet-600 dark:text-violet-300">
+              <CalendarIcon />
+              Upcoming schedule
+            </div>
+            <h2 className={`${compact ? "mt-1 text-lg" : "mt-2 text-xl sm:text-2xl"} font-bold tracking-tight text-slate-950 dark:text-white`}>
+              Tasks and events near you
+            </h2>
+            {!compact && (
+              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                Items scheduled for today and the next three days.
+              </p>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenCalendar}
+            className="inline-flex shrink-0 items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 transition hover:border-violet-300 hover:bg-violet-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:border-violet-500/40 dark:hover:bg-violet-500/10"
+          >
+            Calendar
+            <ArrowIcon />
+          </button>
+        </div>
+
+        <div className={`${compact ? "mt-4" : "mt-5"} grid gap-2 ${compact ? "grid-cols-1" : "lg:grid-cols-2"}`}>
+          {loading ? (
+            Array.from({ length: compact ? 2 : 4 }, (_, index) => (
+              <div key={index} className="h-[74px] animate-pulse rounded-2xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-950" />
+            ))
+          ) : items.length === 0 ? (
+            <div className={`${compact ? "" : "lg:col-span-2"} rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-5 text-center dark:border-slate-700 dark:bg-slate-950/60`}>
+              <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">{error ? "Schedule unavailable" : "No urgent calendar items"}</p>
+              <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
+                {error ? "Open the calendar or reload to check again." : "Your next three days are currently clear."}
+              </p>
+            </div>
+          ) : (
+            items.slice(0, compact ? 3 : 4).map((item) => {
+              const relativeDate = getScheduleTimingLabel(item, now);
+              const isRange = item.startDate !== item.endDate;
+              const type = item.type || "Other";
+
+              return (
+                <button
+                  key={`${item.source}-${item.id}`}
+                  type="button"
+                  onClick={() => onOpenItem?.(item)}
+                  className="group flex w-full items-start gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 text-left transition hover:border-violet-300 hover:bg-violet-50/45 dark:border-slate-700 dark:bg-slate-950 dark:hover:border-violet-500/40 dark:hover:bg-violet-500/5"
+                  title={`${formatFriendlyDate(item.startDate, { includeYear: true })}${isRange ? ` – ${formatFriendlyDate(item.endDate, { includeYear: true })}` : ""}`}
+                >
+                  <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${typeStyles[type] || typeStyles.Other}`} />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+                        {item.title}
+                      </span>
+                      {item.visibility === "university" && item.source === "faculty" && (
+                        <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700 dark:bg-blue-500/10 dark:text-blue-200">
+                          All teachers
+                        </span>
+                      )}
+                    </span>
+                    <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+                      <span className="font-semibold text-slate-700 dark:text-slate-300">{relativeDate}</span>
+                      {item.startTime ? ` · ${formatClock(item.startTime)}` : " · All day"}
+                      {isRange ? ` · Until ${formatFriendlyDate(item.endDate)}` : ""}
+                    </span>
+                  </span>
+                  <span className="mt-1 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-violet-500 dark:text-slate-600">
+                    <ArrowIcon />
+                  </span>
+                </button>
+              );
+            })
+          )}
+        </div>
+        {error && items.length > 0 && <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Some calendar items could not be loaded.</p>}
+      </div>
+    </section>
+  );
+}
+
+function MobileCountCard({ title, value, icon, accent = "violet" }) {
+  const accentMap = {
+    violet: "border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-500/20 dark:bg-violet-500/10 dark:text-violet-300",
+    amber: "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300",
+    emerald: "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300",
+  };
+
+  return (
+    <div className="min-w-0 rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <div className={`inline-flex rounded-2xl border p-2.5 ${accentMap[accent] || accentMap.violet}`}>
+        {icon}
+      </div>
+      <div className="mt-3 text-2xl font-bold text-slate-950 dark:text-white">{value}</div>
+      <div className="mt-1 break-words text-[11px] font-semibold leading-4 text-slate-500 dark:text-slate-400">
+        {title}
+      </div>
+    </div>
+  );
+}
+
+function MobileActionButton({ title, icon, onClick, accent = "violet" }) {
+  const accentMap = {
+    violet: "bg-violet-600 hover:bg-violet-700",
+    emerald: "bg-emerald-600 hover:bg-emerald-700",
+    sky: "bg-sky-600 hover:bg-sky-700",
+    indigo: "bg-indigo-600 hover:bg-indigo-700",
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`inline-flex min-h-24 flex-col items-center justify-center gap-2 rounded-3xl px-3 py-4 text-sm font-bold text-white shadow-sm transition ${accentMap[accent] || accentMap.violet}`}
+    >
+      <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/15">{icon}</span>
+      <span>{title}</span>
+    </button>
   );
 }
 
