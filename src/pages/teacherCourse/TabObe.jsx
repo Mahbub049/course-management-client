@@ -1374,7 +1374,7 @@ const saveSetup = async () => {
     if (n.includes("assign") || n.includes("present")) return "assignment";
     if (n.includes("mid")) return "mid";
     if (n.includes("final")) return "final";
-    if (n.includes("ct") || n.includes("class test") || n.includes("quiz")) return "ct";
+    if (n.includes("ct") || /class[\s_-]*test/.test(n) || n.includes("quiz")) return "ct";
     return "other";
   };
 
@@ -1465,6 +1465,18 @@ const saveSetup = async () => {
           raw,
           pct: targetFull > 0 ? raw / targetFull : 0,
         });
+      }
+
+      // A weighted CT/assignment total is not comparable when either sheet
+      // has additional assessments in that category. Keep individual checks
+      // active, but defer the overall mismatch until coverage agrees.
+      if (["ct", "assignment"].includes(type)) {
+        const matchedIds = new Set(rows.map((row) => String(row.assessment?._id)));
+        const candidates = getNormalAssessmentCandidates(type);
+        if (matchedIds.size !== rows.length ||
+            candidates.some((assessment) => !matchedIds.has(String(assessment._id)))) {
+          return null;
+        }
       }
 
       return rows;
@@ -1581,58 +1593,80 @@ const saveSetup = async () => {
   const normalizeAssessmentMatchName = (value) =>
     String(value || "")
       .toLowerCase()
-      .replace(/class\s*[-_]?\s*test/g, "ct")
+      .replace(/class[\s_-]*test/g, "ct")
       .replace(/quiz/g, "ct")
+      .replace(/mid[\s_-]*(?:term|semester)(?:[\s_-]*exam(?:ination)?)?/g, "mid")
+      .replace(/final[\s_-]*(?:term|semester|exam(?:ination)?)/g, "final")
       .replace(/[^a-z0-9]+/g, "")
-      .trim();
+      .replace(/\d+/g, (digits) => digits.replace(/^0+(?=\d)/, ""));
 
-  const getAssessmentOrdinal = (value) => {
-    const matches = String(value || "").match(/\d+/g);
-    if (!matches?.length) return null;
-    return Number(matches[matches.length - 1]);
+  const getNormalAssessmentCandidates = (type) =>
+    normalAssessments.filter((assessment) => {
+      if (getNormalAssessmentCategory(assessment) !== type) return false;
+      // Computed CT averages/totals are not individual class tests.
+      return type !== "ct" || !/^(?:ct(?:avg|average|total))$/.test(
+        normalizeAssessmentMatchName(assessment?.name)
+      );
+    });
+
+  const getUnnumberedAssessmentFamily = (name, type) => {
+    if (!name || /\d/.test(name)) return null;
+    if (type === "assignment") {
+      if (/present/.test(name)) return "presentation";
+      if (/assign/.test(name)) return "assignment";
+      return null;
+    }
+    if (type === "mid" || type === "final") {
+      // Do not conflate explicitly different theory and lab examinations.
+      if (name.includes("lab")) return `${type}:lab`;
+      if (name.includes("theory")) return `${type}:theory`;
+      return type;
+    }
+    if (type === "attendance") return type;
+    // CT aliases are handled by exact canonical names, not by ordering.
+    return null;
+  };
+
+  const resolveNormalAssessmentForBlueprint = (blueprint) => {
+    const type = blueprint?.assessmentType;
+    const candidates = getNormalAssessmentCandidates(type);
+    const name = normalizeAssessmentMatchName(blueprint?.assessmentName);
+    if (!name || !candidates.length) return null;
+
+    // CT1, CT-01 and Class Test 01 describe the same numbered assessment.
+    // A different or missing number is never a fallback match.
+    const exact = candidates.filter(
+      (assessment) => normalizeAssessmentMatchName(assessment?.name) === name
+    );
+    if (exact.length) return exact.length === 1 ? exact[0] : null;
+    if (/\d/.test(name)) return null;
+
+    const family = getUnnumberedAssessmentFamily(name, type);
+    if (!family) return null;
+    const aliases = candidates.filter((assessment) => {
+      const candidateFamily = getUnnumberedAssessmentFamily(
+        normalizeAssessmentMatchName(assessment?.name), type
+      );
+      if (!candidateFamily) return false;
+      if (candidateFamily === family) return true;
+      // A generic Mid/Final can match a single unnumbered lab or theory exam.
+      return ["mid", "final"].includes(type) &&
+        (family === type || candidateFamily === type);
+    });
+    return aliases.length === 1 ? aliases[0] : null;
   };
 
   const findNormalAssessmentForBlueprint = (blueprint) => {
-    const type = blueprint?.assessmentType;
-    const candidates = normalAssessments.filter(
-      (assessment) => getNormalAssessmentCategory(assessment) === type
+    const source = resolveNormalAssessmentForBlueprint(blueprint);
+    if (!source) return null;
+
+    // Never reuse one normal assessment for multiple OBE blueprints.
+    const sourceId = String(source._id);
+    const duplicate = getBlueprintTypeRows(blueprint.assessmentType).some(
+      (other) => String(other._id) !== String(blueprint._id) &&
+        String(resolveNormalAssessmentForBlueprint(other)?._id || "") === sourceId
     );
-    if (!candidates.length) return null;
-
-    const blueprintName = normalizeAssessmentMatchName(blueprint?.assessmentName);
-    const exact = candidates.find(
-      (assessment) =>
-        normalizeAssessmentMatchName(assessment?.name) === blueprintName
-    );
-    if (exact) return exact;
-
-    if (type === "assignment") {
-      const rawName = String(blueprint?.assessmentName || "").toLowerCase();
-      const wantsPresentation = rawName.includes("present");
-      const semantic = candidates.find((assessment) => {
-        const name = String(assessment?.name || "").toLowerCase();
-        return wantsPresentation ? name.includes("present") : name.includes("assign");
-      });
-      if (semantic) return semantic;
-    }
-
-    const ordinal = getAssessmentOrdinal(blueprint?.assessmentName);
-    if (ordinal !== null) {
-      const ordinalMatch = candidates.find(
-        (assessment) => getAssessmentOrdinal(assessment?.name) === ordinal
-      );
-      if (ordinalMatch) return ordinalMatch;
-    }
-
-    const sameTypeBlueprints = getBlueprintTypeRows(type);
-    const blueprintIndex = sameTypeBlueprints.findIndex(
-      (row) => String(row._id) === String(blueprint?._id)
-    );
-    if (blueprintIndex >= 0 && candidates[blueprintIndex]) {
-      return candidates[blueprintIndex];
-    }
-
-    return candidates.length === 1 ? candidates[0] : null;
+    return duplicate ? null : source;
   };
 
   const getBlueprintStatusToken = (studentId, blueprint) =>
