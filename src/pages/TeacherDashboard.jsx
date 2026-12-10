@@ -1,444 +1,170 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { Dialog, DialogBackdrop, DialogPanel, DialogTitle } from "@headlessui/react";
 import { fetchTeacherCourses } from "../services/courseService";
 import { fetchTeacherComplaints } from "../services/complaintService";
-import { getTeacherCounsellingBookings } from "../services/routineService";
+import { getMyRoutine, getTeacherCounsellingBookings } from "../services/routineService";
 import { getAuthItem } from "../utils/authStorage";
 import { academicCalendarService } from "../services/academicCalendarService";
-import {
-  addDays,
-  formatClock,
-  formatFriendlyDate,
-  isoFromDate,
-} from "../utils/calendarUtils";
+import { addDays, formatClock, formatFriendlyDate, isoFromDate } from "../utils/calendarUtils";
 import { buildUpcomingSchedule, getScheduleTimingLabel } from "../utils/upcomingSchedule";
+import { createRoutineShell } from "../utils/routineConfig";
+import { dhakaDashboardTime, getTodayClassSlots } from "../utils/teacherDashboardData.js";
+import "./TeacherDashboard.css";
+
+const SOURCES = ["courses", "issues", "counselling", "faculty", "academic", "routine"];
+const initialData = () => Object.fromEntries(SOURCES.map(key => [key, { status: "loading", value: null }]));
+const available = source => source.status === "ready";
+const numberLabel = (source, count) => source.status === "loading" ? "…" : available(source) ? String(count) : "—";
 
 export default function TeacherDashboard() {
   const navigate = useNavigate();
-
-const role = getAuthItem("marksPortalRole");
-
-useEffect(() => {
-  if (role !== "teacher") {
-    navigate("/login", { replace: true });
-  }
-}, [role, navigate]);
-
-  const greeting = useMemo(() => {
-    const h = new Date().getHours();
-    if (h < 12) return "Good morning";
-    if (h < 18) return "Good afternoon";
-    return "Good evening";
-  }, []);
-
+  const role = getAuthItem("marksPortalRole");
+  const token = getAuthItem("marksPortalToken");
   const teacherName = getAuthItem("marksPortalName") || "Teacher";
-
-  const [statsLoading, setStatsLoading] = useState(true);
-  const [coursesCount, setCoursesCount] = useState(0);
-  const [pendingComplaintsCount, setPendingComplaintsCount] = useState(0);
-  const [pendingCounsellingCount, setPendingCounsellingCount] = useState(0);
-  const [latestCounsellingRequest, setLatestCounsellingRequest] = useState(null);
-  const [upcomingSchedule, setUpcomingSchedule] = useState([]);
+  const [now, setNow] = useState(() => new Date());
+  const [data, setData] = useState(initialData);
+  const [refresh, setRefresh] = useState(0);
   const [selectedScheduleItem, setSelectedScheduleItem] = useState(null);
+  const [scheduleFilter, setScheduleFilter] = useState("all");
+  const [showAll, setShowAll] = useState(false);
+  const time = dhakaDashboardTime(now);
+  const startDate = time.date;
+  const endDate = isoFromDate(addDays(time.calendarDate, 3));
 
   useEffect(() => {
-if (role !== "teacher") return;
-
-    const loadStats = async () => {
-      setStatsLoading(true);
+    if (role !== "teacher") navigate("/login", { replace: true });
+  }, [role, navigate]);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 15000);
+    const onVisible = () => { if (!document.hidden) setNow(new Date()); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
+  }, []);
+  useEffect(() => {
+    if (role !== "teacher") return;
+    let active = true;
+    setData(initialData());
+    // Independent requests: no single slow or failed endpoint blocks other sections.
+    const run = async (key, request) => {
       try {
-        const today = new Date();
-        const upcomingStartDate = isoFromDate(today);
-        const upcomingEndDate = isoFromDate(addDays(today, 3));
-
-        const [courses, complaints, counsellingData, facultyCalendarData, academicCalendarData] = await Promise.all([
-          fetchTeacherCourses(),
-          fetchTeacherComplaints(),
-          getTeacherCounsellingBookings(),
-          academicCalendarService.getFacultyEvents({
-            startDate: upcomingStartDate,
-            endDate: upcomingEndDate,
-          }),
-          academicCalendarService.getLatest(),
-        ]);
-
-        setCoursesCount(Array.isArray(courses) ? courses.length : 0);
-
-        const complaintList = Array.isArray(complaints) ? complaints : [];
-        const pendingComplaints = complaintList.filter(
-          (c) => c.status === "open" || c.status === "in_review"
-        ).length;
-
-        const counsellingList = Array.isArray(counsellingData?.bookings)
-          ? counsellingData.bookings
-          : [];
-        const pendingCounselling = counsellingList.filter(
-          (booking) => booking.status === "pending"
-        );
-
-        setPendingComplaintsCount(pendingComplaints);
-        setPendingCounsellingCount(pendingCounselling.length);
-        setLatestCounsellingRequest(pendingCounselling[0] || null);
-        setUpcomingSchedule(
-          buildUpcomingSchedule(
-            academicCalendarData?.calendar,
-            facultyCalendarData?.events || [],
-            upcomingStartDate,
-            upcomingEndDate
-          )
-        );
-      } catch (err) {
-        console.error("Dashboard stats error:", err);
-        setCoursesCount(0);
-        setPendingComplaintsCount(0);
-        setPendingCounsellingCount(0);
-        setLatestCounsellingRequest(null);
-        setUpcomingSchedule([]);
-      } finally {
-        setStatsLoading(false);
+        const value = await request();
+        if (active) setData(previous => ({ ...previous, [key]: { status: "ready", value } }));
+      } catch (error) {
+        console.error(`Dashboard ${key} request failed`, error);
+        if (active) setData(previous => ({ ...previous, [key]: { status: "error", value: null } }));
       }
     };
+    run("courses", fetchTeacherCourses);
+    run("issues", fetchTeacherComplaints);
+    run("counselling", getTeacherCounsellingBookings);
+    run("faculty", () => academicCalendarService.getFacultyEvents({ startDate, endDate }));
+    run("academic", academicCalendarService.getLatest);
+    run("routine", async () => {
+      const response = await getMyRoutine();
+      return response?.routine ? createRoutineShell(response.routine, response.defaults, response.profile, response.courses) : null;
+    });
+    return () => { active = false; };
+  }, [role, token, startDate, endDate, refresh]);
 
-    loadStats();
-  }, [role]);
+  const courses = Array.isArray(data.courses.value) ? data.courses.value : [];
+  const issues = Array.isArray(data.issues.value) ? data.issues.value.filter(c => c.status === "open" || c.status === "in_review") : [];
+  const bookings = Array.isArray(data.counselling.value?.bookings) ? data.counselling.value.bookings.filter(b => b.status === "pending") : [];
+  const schedule = useMemo(() => buildUpcomingSchedule(data.academic.value?.calendar, data.faculty.value?.events || [], startDate, endDate, { limit: Number.MAX_SAFE_INTEGER }), [data.academic.value, data.faculty.value, startDate, endDate]);
+  const classes = getTodayClassSlots(data.routine.value, now);
+  const filtered = schedule.filter(item => scheduleFilter === "all" || item.displayDate === startDate);
+  const shown = showAll ? filtered : filtered.slice(0, 4);
+  const scheduleLoading = data.faculty.status === "loading" || data.academic.status === "loading";
+  const scheduleError = data.faculty.status === "error" || data.academic.status === "error";
+  const hasErrors = SOURCES.some(key => data[key].status === "error");
+  const loading = SOURCES.some(key => data[key].status === "loading");
+  const dateLabel = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Dhaka", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(now);
+  const liveTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Dhaka", hour: "numeric", minute: "2-digit", hour12: true }).format(now);
+  if (role !== "teacher") return null;
 
   return (
-    <div className="space-y-5 sm:space-y-6">
-      <section className="space-y-4 md:hidden">
-        <div className="overflow-hidden rounded-3xl border border-slate-200/80 bg-gradient-to-br from-white via-violet-50/70 to-sky-50/70 p-4 shadow-sm dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950">
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-violet-600 dark:text-violet-300">
-            {greeting}
-          </p>
-          <h1 className="mt-2 break-words text-xl font-bold tracking-tight text-slate-950 dark:text-white">
-            {teacherName}
-          </h1>
+    <div className="teacher-dash">
+      <section className="td-hero td-panel">
+        <div className="td-intro">
+          <div className="td-eyebrow"><span className="td-live-dot" /> FACULTY WORKSPACE</div>
+          <p className="td-greeting">{time.greeting}, <strong>{teacherName}</strong></p>
+          <h1>Teacher Dashboard</h1>
+          <p className="td-subtitle">Your classes, academic tasks and student requests, in one place.</p>
+          <div className="td-date"><CalendarIcon /> {dateLabel}<span className="td-date-divider"/><ClockIcon /> {liveTime} <span className="td-muted">BST</span></div>
         </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <MobileCountCard
-            title="Pending Issues"
-            value={statsLoading ? "..." : String(pendingComplaintsCount)}
-            icon={<AlertIcon />}
-            accent="amber"
-          />
-          <MobileCountCard
-            title="Counselling"
-            value={statsLoading ? "..." : String(pendingCounsellingCount)}
-            icon={<MessageIcon />}
-            accent="emerald"
-          />
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <MobileActionButton
-            title="Attendance"
-            icon={<CheckIcon />}
-            onClick={() => navigate("/teacher/attendance")}
-            accent="emerald"
-          />
-          <MobileActionButton
-            title="Notebook"
-            icon={<SheetIcon />}
-            onClick={() => navigate("/teacher/notebook")}
-            accent="violet"
-          />
-          <MobileActionButton
-            title="Counselling"
-            icon={<MessageIcon />}
-            onClick={() => navigate("/teacher/counselling")}
-            accent="sky"
-          />
-          <MobileActionButton
-            title="Courses"
-            icon={<BookIcon />}
-            onClick={() => navigate("/teacher/courses")}
-            accent="indigo"
-          />
-        </div>
-
-        <UpcomingScheduleCard
-          items={upcomingSchedule}
-          loading={statsLoading}
-          compact
-          onOpenCalendar={() => navigate("/academic-calendar")}
-          onOpenItem={setSelectedScheduleItem}
-        />
-      </section>
-
-      <div className="hidden space-y-5 md:block">
-      {/* Top intro + quick actions */}
-      <section className="rounded-[28px] border border-slate-200/80 bg-white/90 p-4 shadow-sm backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900/85 sm:p-6">
-        <div className="flex flex-col gap-5 xl:flex-row xl:items-start xl:justify-between">
-          <div className="min-w-0">
-            <p className="text-xs font-medium tracking-wide text-slate-500 dark:text-slate-400">
-              {greeting},{" "}
-              <span className="font-semibold text-slate-700 dark:text-slate-200">
-                {teacherName}
-              </span>
-            </p>
-
-            <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-3xl">
-              Teacher Dashboard
-            </h1>
-
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600 dark:text-slate-400">
-              Manage courses, attendance, marks and issues from one clean
-              workspace designed for both desktop and mobile use.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:w-auto xl:min-w-[540px]">
-            <QuickButton
-              icon={<CheckIcon />}
-              label="Take Attendance"
-              onClick={() => navigate("/teacher/attendance")}
-            />
-            <QuickButton
-              icon={<SheetIcon />}
-              label="Attendance Sheet"
-              onClick={() => navigate("/teacher/attendance-sheet")}
-            />
-            <QuickButton
-              icon={<MessageIcon />}
-              label="Counselling"
-              onClick={() => navigate("/teacher/counselling")}
-            />
-            <QuickButton
-              icon={<GridIcon />}
-              label="View Courses"
-              onClick={() => navigate("/teacher/courses")}
-            />
+        <div className="td-quick">
+          <h2>Quick actions</h2>
+          <div className="td-quick-grid">
+            <QuickAction to="/teacher/attendance" icon={<CheckIcon />} primary>Take Attendance</QuickAction>
+            <QuickAction to="/teacher/attendance-sheet" icon={<SheetIcon />}>Attendance Sheet</QuickAction>
+            <QuickAction to="/teacher/counselling" icon={<MessageIcon />}>Counselling</QuickAction>
+            <QuickAction to="/teacher/courses" icon={<GridIcon />}>View Courses</QuickAction>
           </div>
         </div>
       </section>
 
-      {pendingCounsellingCount > 0 && (
-        <section className="overflow-hidden rounded-[28px] border border-emerald-200 bg-emerald-50/90 p-4 shadow-sm dark:border-emerald-500/20 dark:bg-emerald-500/10 sm:p-5">
-          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-            <div className="flex min-w-0 items-start gap-3">
-              <div className="rounded-2xl border border-emerald-200 bg-white p-3 text-emerald-700 shadow-sm dark:border-emerald-500/20 dark:bg-slate-900/70 dark:text-emerald-300">
-                <MessageIcon />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
-                  New counselling request
-                </p>
-                <h2 className="mt-1 text-base font-bold text-slate-900 dark:text-white sm:text-lg">
-                  {pendingCounsellingCount} pending counselling {pendingCounsellingCount === 1 ? "request" : "requests"}
-                </h2>
-                <p className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-300">
-                  {latestCounsellingRequest
-                    ? getCounsellingRequestText(latestCounsellingRequest)
-                    : "A student has requested a counselling appointment."}
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => navigate("/teacher/counselling")}
-              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
-            >
-              Review Request
-              <ArrowIcon />
-            </button>
+      <section className="td-stats" aria-label="Dashboard overview">
+        <Metric label="Active courses" value={numberLabel(data.courses, courses.length)} hint="Courses you manage" to="/teacher/courses" icon={<BookIcon />} />
+        <Metric label="Pending issues" value={numberLabel(data.issues, issues.length)} hint="Open or in review" to="/teacher/issues" icon={<AlertIcon />} attention={issues.length > 0} />
+        <Metric label="Counselling" value={numberLabel(data.counselling, bookings.length)} hint="Pending requests" to="/teacher/counselling" icon={<MessageIcon />} attention={bookings.length > 0} />
+        <Metric label="Today's class slots" value={data.routine.status === "ready" && !data.routine.value ? "—" : numberLabel(data.routine, classes.length)} hint="From your saved routine" to="/teacher/routine" icon={<CalendarIcon />} />
+      </section>
+      {hasErrors && <div className="td-error" role="status"><AlertIcon /><span>Some dashboard data could not be loaded. Available sections are still usable.</span><button type="button" onClick={() => setRefresh(n => n + 1)}>Retry</button></div>}
+      <div className="td-section-heading"><div><h2>Your day</h2><p>Plan your schedule and keep important work in view.</p></div><button className="td-text-link" type="button" disabled={loading} onClick={() => setRefresh(n => n + 1)}><RefreshIcon />{loading ? "Updating…" : "Refresh"}</button></div>
+      <div className="td-work-grid">
+        <section className="td-panel td-section td-schedule">
+          <SectionHeading icon={<CalendarIcon />} title="Upcoming schedule" subtitle="Today and the next three days" to="/academic-calendar" link="Calendar" />
+          <div className="td-filter-row"><div className="td-segment" aria-label="Schedule filter"><button type="button" aria-pressed={scheduleFilter === "all"} onClick={() => {setScheduleFilter("all"); setShowAll(false);}}>All upcoming</button><button type="button" aria-pressed={scheduleFilter === "today"} onClick={() => {setScheduleFilter("today"); setShowAll(false);}}>Today</button></div><span className="td-muted td-small">{filtered.length} {filtered.length === 1 ? "item" : "items"}{scheduleLoading ? " · updating" : ""}</span></div>
+          <div className="td-event-list" aria-busy={scheduleLoading}>
+            {shown.map(item => <ScheduleItem key={`${item.source}-${item.id}`} item={item} now={time.calendarDate} onClick={() => setSelectedScheduleItem(item)} />)}
+            {!shown.length && (scheduleLoading ? <Skeleton /> : <EmptyState icon={<CalendarIcon />} title={scheduleError ? "Schedule unavailable" : "Nothing scheduled"} text={scheduleError ? "Retry to retrieve missing calendar items." : "No calendar items in this view."} />)}
+          </div>
+          {scheduleError && shown.length > 0 && <p className="td-small td-muted">Showing available calendar items. Some sources are unavailable.</p>}
+          {filtered.length > 4 && <button type="button" className="td-text-link td-more" onClick={() => setShowAll(v => !v)}>{showAll ? "Show fewer" : `Show all ${filtered.length} items`} <ArrowIcon /></button>}
+        </section>
+        <section className="td-panel td-section td-routine">
+          <SectionHeading icon={<ClockIcon />} title="Today's classes" subtitle="Scheduled routine · Bangladesh time" to="/teacher/routine" link="Routine" />
+          <div className="td-routine-list" aria-busy={data.routine.status === "loading"}>
+            {data.routine.status === "loading" ? <Skeleton /> : data.routine.status === "error" ? <EmptyState icon={<AlertIcon />} title="Routine unavailable" text="Retry to load your saved timetable." /> : !data.routine.value ? <EmptyState icon={<CalendarIcon />} title="No saved routine" text="Set up your timetable to see today's classes." /> : !classes.length ? <EmptyState icon={<CheckIcon />} title="No classes scheduled" text="There are no class slots in today's saved routine." /> : classes.map(slot => <div className={`td-class-row ${slot.status === "In progress" ? "td-class-live" : ""}`} key={slot.id}><div className="td-class-marker"/><div className="td-class-content"><div className="td-class-time">{slot.time}</div><strong>{slot.courseCode || "Class"}{slot.courseTitle ? ` · ${slot.courseTitle}` : ""}</strong><p>{[slot.room && `Room ${slot.room}`, slot.intake && `Intake ${slot.intake}`, slot.section && `Sec ${slot.section}`].filter(Boolean).join(" · ") || "Scheduled class"}</p></div><span className="td-slot-status" data-status={slot.status}>{slot.status}</span></div>)}
+          </div>
+          <Link className="td-routine-action" to="/teacher/attendance"><CheckIcon /> Open Attendance <ArrowIcon /></Link>
+        </section>
+      </div>
+      <div className="td-bottom-grid">
+        <section className="td-panel td-section">
+          <SectionHeading icon={<GridIcon />} title="Workspace" subtitle="Jump straight into your everyday tools" />
+          <div className="td-module-grid">
+            <Module to="/teacher/courses" icon={<BookIcon />} title="Courses" detail="Marks, students & course files" />
+            <Module to="/teacher/attendance" icon={<CheckIcon />} title="Attendance" detail="Create & manage records" />
+            <Module to="/teacher/issues" icon={<AlertIcon />} title="Issues" detail="Review student applications" />
+            <Module to="/teacher/counselling" icon={<MessageIcon />} title="Counselling" detail="Manage appointments" />
+            <Module to="/teacher/notebook" icon={<SheetIcon />} title="Notebook" detail="Academic notes & tools" />
+            <Module to="/teacher/exam-duties" icon={<CalendarIcon />} title="Exam duties" detail="Duties & calculations" />
           </div>
         </section>
-      )}
-
-      {/* Upcoming tasks and events */}
-      <UpcomingScheduleCard
-        items={upcomingSchedule}
-        loading={statsLoading}
-        onOpenCalendar={() => navigate("/academic-calendar")}
-        onOpenItem={setSelectedScheduleItem}
-      />
-
-      {/* Stats */}
-      <section className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          title="Courses"
-          value={statsLoading ? "..." : String(coursesCount)}
-          hint="Total courses you created"
-          icon={<BookIcon />}
-          accent="violet"
-        />
-
-        <StatCard
-          title="Pending Issues"
-          value={statsLoading ? "..." : String(pendingComplaintsCount)}
-          hint="Open + In-review issues"
-          icon={<AlertIcon />}
-          accent="amber"
-        />
-
-        <StatCard
-          title="Pending Counselling"
-          value={statsLoading ? "..." : String(pendingCounsellingCount)}
-          hint="Student requests waiting for response"
-          icon={<MessageIcon />}
-          accent="emerald"
-        />
-
-        <StatCard
-          title="Attendance"
-          value={statsLoading ? "..." : "Ready"}
-          hint="Daily attendance & sheet generation"
-          icon={<CheckIcon />}
-          accent="emerald"
-        />
-      </section>
-
-      {/* Main action cards */}
-      <section className="grid grid-cols-1 gap-4 xl:grid-cols-4 md:grid-cols-2">
-        <ActionCard
-          title="Courses"
-          desc="Create courses, manage students, open marks tabs and keep course tasks organized."
-          onClick={() => navigate("/teacher/courses")}
-          icon={<BookIcon />}
-          accent="from-sky-500/10 via-indigo-500/10 to-violet-500/10 dark:from-sky-500/10 dark:via-indigo-500/5 dark:to-violet-500/10"
-        />
-
-        <ActionCard
-          title="Attendance"
-          desc="Take attendance, update previous records and generate attendance sheets easily."
-          onClick={() => navigate("/teacher/attendance")}
-          icon={<CheckIcon />}
-          accent="from-emerald-500/10 via-cyan-500/10 to-sky-500/10 dark:from-emerald-500/10 dark:via-cyan-500/5 dark:to-sky-500/10"
-        />
-
-        <ActionCard
-          title="Issues"
-          desc="Review attendance and marks issues, reply quickly and keep issue tracking clean."
-          onClick={() => navigate("/teacher/issues")}
-          icon={<AlertIcon />}
-          accent="from-amber-500/10 via-orange-500/10 to-rose-500/10 dark:from-amber-500/10 dark:via-orange-500/5 dark:to-rose-500/10"
-        />
-
-        <ActionCard
-          title="Counselling"
-          desc="Review student counselling requests, approve appointments, suggest alternate time slots or decline with a note."
-          onClick={() => navigate("/teacher/counselling")}
-          icon={<MessageIcon />}
-          accent="from-emerald-500/10 via-teal-500/10 to-cyan-500/10 dark:from-emerald-500/10 dark:via-teal-500/5 dark:to-cyan-500/10"
-        />
-      </section>
+        <section className="td-panel td-section">
+          <SectionHeading icon={<AlertIcon />} title="Needs attention" subtitle="Student requests requiring your review" />
+          <div className="td-attention-list">
+            <Attention to="/teacher/issues" icon={<AlertIcon />} title="Attendance & marks issues" value={numberLabel(data.issues, issues.length)} detail={available(data.issues) ? issues.length ? "Open or in-review applications" : "No pending issues" : "Status not yet available"} active={issues.length > 0} />
+            <Attention to="/teacher/counselling" icon={<MessageIcon />} title="Counselling requests" value={numberLabel(data.counselling, bookings.length)} detail={available(data.counselling) ? bookings.length ? `${bookings[0]?.student?.name || "A student"} requested an appointment` : "No pending appointments" : "Status not yet available"} active={bookings.length > 0} />
+          </div>
+          <p className="td-attention-footer"><span className="td-live-dot" /> {loading ? "Updating requests…" : !available(data.issues) || !available(data.counselling) ? "Some request data unavailable" : issues.length + bookings.length === 0 ? "You're all caught up" : `${issues.length + bookings.length} requests to review`}</p>
+        </section>
       </div>
-
-      {selectedScheduleItem && (
-        <DashboardCalendarDetailModal
-          item={selectedScheduleItem}
-          onClose={() => setSelectedScheduleItem(null)}
-        />
-      )}
+      {selectedScheduleItem && <DashboardCalendarDetailModal item={selectedScheduleItem} onClose={() => setSelectedScheduleItem(null)} />}
     </div>
   );
 }
 
-function UpcomingScheduleCard({
-  items,
-  loading,
-  onOpenCalendar,
-  onOpenItem,
-  compact = false,
-}) {
-  const typeStyles = {
-    Task: "bg-emerald-500",
-    Exam: "bg-amber-500",
-    Event: "bg-blue-500",
-    Holiday: "bg-rose-500",
-    Class: "bg-violet-500",
-    Result: "bg-indigo-500",
-    Attendance: "bg-cyan-500",
-    Other: "bg-slate-500",
-  };
-
-  return (
-    <section className={`relative overflow-hidden rounded-[28px] border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900 ${compact ? "p-4" : "p-5 sm:p-6"}`}>
-      <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-violet-200/35 blur-3xl dark:bg-violet-500/10" />
-      <div className="relative">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-violet-600 dark:text-violet-300">
-              <CalendarIcon />
-              Upcoming schedule
-            </div>
-            <h2 className={`${compact ? "mt-1 text-lg" : "mt-2 text-xl sm:text-2xl"} font-bold tracking-tight text-slate-950 dark:text-white`}>
-              Tasks and events near you
-            </h2>
-            {!compact && (
-              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                Items scheduled for today and the next three days.
-              </p>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={onOpenCalendar}
-            className="inline-flex shrink-0 items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 transition hover:border-violet-300 hover:bg-violet-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:border-violet-500/40 dark:hover:bg-violet-500/10"
-          >
-            Calendar
-            <ArrowIcon />
-          </button>
-        </div>
-
-        <div className={`${compact ? "mt-4" : "mt-5"} grid gap-2 ${compact ? "grid-cols-1" : "lg:grid-cols-2"}`}>
-          {loading ? (
-            Array.from({ length: compact ? 2 : 4 }, (_, index) => (
-              <div key={index} className="h-[74px] animate-pulse rounded-2xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-950" />
-            ))
-          ) : items.length === 0 ? (
-            <div className={`${compact ? "" : "lg:col-span-2"} rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-5 text-center dark:border-slate-700 dark:bg-slate-950/60`}>
-              <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">No urgent calendar items</p>
-              <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
-                Your next three days are currently clear.
-              </p>
-            </div>
-          ) : (
-            items.slice(0, compact ? 3 : 4).map((item) => {
-              const relativeDate = getScheduleTimingLabel(item);
-              const isRange = item.startDate !== item.endDate;
-              const type = item.type || "Other";
-
-              return (
-                <button
-                  key={`${item.source}-${item.id}`}
-                  type="button"
-                  onClick={() => onOpenItem?.(item)}
-                  className="group flex w-full items-start gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 text-left transition hover:border-violet-300 hover:bg-violet-50/45 dark:border-slate-700 dark:bg-slate-950 dark:hover:border-violet-500/40 dark:hover:bg-violet-500/5"
-                  title={`${formatFriendlyDate(item.startDate, { includeYear: true })}${isRange ? ` – ${formatFriendlyDate(item.endDate, { includeYear: true })}` : ""}`}
-                >
-                  <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${typeStyles[type] || typeStyles.Other}`} />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-center gap-2">
-                      <span className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-                        {item.title}
-                      </span>
-                      {item.visibility === "university" && item.source === "faculty" && (
-                        <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700 dark:bg-blue-500/10 dark:text-blue-200">
-                          All teachers
-                        </span>
-                      )}
-                    </span>
-                    <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">
-                      <span className="font-semibold text-slate-700 dark:text-slate-300">{relativeDate}</span>
-                      {item.startTime ? ` · ${formatClock(item.startTime)}` : " · All day"}
-                      {isRange ? ` · Until ${formatFriendlyDate(item.endDate)}` : ""}
-                    </span>
-                  </span>
-                  <span className="mt-1 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-violet-500 dark:text-slate-600">
-                    <ArrowIcon />
-                  </span>
-                </button>
-              );
-            })
-          )}
-        </div>
-      </div>
-    </section>
-  );
-}
+function QuickAction({ to, icon, primary, children }) { return <Link className={`td-quick-action ${primary ? "td-primary" : ""}`} to={to}>{icon}<span>{children}</span></Link>; }
+function Metric({ label, value, hint, to, icon, attention }) { return <Link to={to} className={`td-panel td-metric ${attention ? "td-metric-attention" : ""}`}><span className="td-icon">{icon}</span><div className="td-metric-text"><p>{label}</p><strong>{value}</strong><small>{hint}</small></div><span className="td-metric-arrow"><ArrowIcon /></span></Link>; }
+function SectionHeading({ icon, title, subtitle, to, link }) { return <div className="td-panel-heading"><span className="td-icon">{icon}</span><div className="td-heading-text"><h2>{title}</h2><p>{subtitle}</p></div>{to && <Link className="td-text-link" to={to}>{link}<ArrowIcon /></Link>}</div>; }
+function ScheduleItem({ item, now, onClick }) { return <button className="td-event" type="button" onClick={onClick}><span className="td-event-dot" data-type={item.type}/><span className="td-event-content"><span className="td-event-title">{item.title}</span><span className="td-event-meta"><span>{getScheduleTimingLabel(item, now)}</span><span>·</span><span>{item.startTime ? formatClock(item.startTime) : "All day"}</span>{item.startDate !== item.endDate && <span>· Until {formatFriendlyDate(item.endDate)}</span>}</span></span>{item.visibility === "university" && item.source === "faculty" && <span className="td-event-badge">All teachers</span>}<span className="td-event-arrow"><ArrowIcon /></span></button>; }
+function EmptyState({ icon, title, text }) { return <div className="td-empty"><span className="td-icon">{icon}</span><strong>{title}</strong><p>{text}</p></div>; }
+function Skeleton() { return <div role="status" aria-label="Loading" className="td-skeleton"><span/><span/><span/></div>; }
+function Module({ to, icon, title, detail }) { return <Link className="td-module" to={to}><span className="td-icon">{icon}</span><span><strong>{title}</strong><small>{detail}</small></span><ArrowIcon /></Link>; }
+function Attention({ to, icon, title, value, detail, active }) { return <Link className={`td-attention ${active ? "td-attention-active" : ""}`} to={to}><span className="td-icon">{icon}</span><span className="td-attention-copy"><strong>{title}</strong><small>{detail}</small></span><span className="td-attention-number">{value}</span><ArrowIcon /></Link>; }
+function RefreshIcon() { return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4"><path d="M20 11a8 8 0 1 0-2.5 6M20 4v7h-7" strokeLinecap="round" strokeLinejoin="round"/></svg>; }
 
 function DashboardCalendarDetailModal({ item, onClose }) {
   const isRange = item.startDate !== item.endDate;
@@ -457,16 +183,10 @@ function DashboardCalendarDetailModal({ item, onClose }) {
   const sourceLabel = item.source === "academic" ? "Official BUBT item" : "Teacher-created item";
 
   return (
-    <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="dashboard-calendar-detail-title"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[28px] border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+    <Dialog open onClose={onClose} className="relative z-[70]">
+      <DialogBackdrop className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm" />
+      <div className="fixed inset-0 flex items-center justify-center p-4">
+      <DialogPanel className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[28px] border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
         <div className="flex items-start justify-between gap-4 border-b border-slate-200 p-5 dark:border-slate-800 sm:p-6">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -477,12 +197,12 @@ function DashboardCalendarDetailModal({ item, onClose }) {
                 {sourceLabel}
               </span>
             </div>
-            <h3
-              id="dashboard-calendar-detail-title"
+            <DialogTitle
+              as="h3"
               className="mt-3 break-words text-xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-2xl"
             >
               {item.title}
-            </h3>
+            </DialogTitle>
           </div>
 
           <button
@@ -524,8 +244,9 @@ function DashboardCalendarDetailModal({ item, onClose }) {
             Close
           </button>
         </div>
+      </DialogPanel>
       </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -546,135 +267,6 @@ function DashboardInfoCard({ label, value, icon }) {
         </span>
       </div>
     </div>
-  );
-}
-
-function MobileCountCard({ title, value, icon, accent = "violet" }) {
-  const accentMap = {
-    violet: "border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-500/20 dark:bg-violet-500/10 dark:text-violet-300",
-    amber: "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300",
-    emerald: "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300",
-  };
-
-  return (
-    <div className="min-w-0 rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-      <div className={`inline-flex rounded-2xl border p-2.5 ${accentMap[accent] || accentMap.violet}`}>
-        {icon}
-      </div>
-      <div className="mt-3 text-2xl font-bold text-slate-950 dark:text-white">{value}</div>
-      <div className="mt-1 break-words text-[11px] font-semibold leading-4 text-slate-500 dark:text-slate-400">
-        {title}
-      </div>
-    </div>
-  );
-}
-
-function MobileActionButton({ title, icon, onClick, accent = "violet" }) {
-  const accentMap = {
-    violet: "bg-violet-600 hover:bg-violet-700",
-    emerald: "bg-emerald-600 hover:bg-emerald-700",
-    sky: "bg-sky-600 hover:bg-sky-700",
-    indigo: "bg-indigo-600 hover:bg-indigo-700",
-  };
-
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`inline-flex min-h-24 flex-col items-center justify-center gap-2 rounded-3xl px-3 py-4 text-sm font-bold text-white shadow-sm transition ${accentMap[accent] || accentMap.violet}`}
-    >
-      <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/15">{icon}</span>
-      <span>{title}</span>
-    </button>
-  );
-}
-
-/* ---------- UI Components ---------- */
-
-function QuickButton({ label, icon, onClick }) {
-  return (
-    <button
-      onClick={onClick}
-      className={[
-        "inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold transition-all duration-200",
-        "focus:outline-none focus:ring-2 focus:ring-violet-500/40",
-        "border border-slate-200 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-100 dark:hover:border-violet-500/40 dark:hover:bg-violet-500/10",
-      ].join(" ")}
-      type="button"
-    >
-      {icon}
-      <span>{label}</span>
-    </button>
-  );
-}
-
-function StatCard({ title, value, hint, icon, accent = "violet" }) {
-  const accentMap = {
-    violet:
-      "bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-500/10 dark:text-violet-300 dark:border-violet-500/20",
-    amber:
-      "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/20",
-    emerald:
-      "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/20",
-  };
-
-  return (
-    <div className="rounded-[24px] border border-slate-200/80 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900">
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-            {title}
-          </div>
-          <div className="mt-2 text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
-            {value}
-          </div>
-          <div className="mt-2 text-xs leading-5 text-slate-500 dark:text-slate-400">
-            {hint}
-          </div>
-        </div>
-
-        <div
-          className={`rounded-2xl border p-3 ${accentMap[accent] || accentMap.violet}`}
-        >
-          {icon}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function ActionCard({ title, desc, onClick, icon, accent }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={`Open ${title}`}
-      className="group relative min-h-[136px] w-full overflow-hidden rounded-[24px] border border-slate-200/80 bg-white text-left shadow-sm transition hover:-translate-y-0.5 hover:border-violet-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-violet-500/35 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-violet-500/40"
-    >
-      <div className={`absolute inset-0 bg-gradient-to-br ${accent}`} />
-      <div className="pointer-events-none absolute -right-10 -top-10 h-28 w-28 rounded-full bg-white/40 blur-2xl dark:bg-white/5" />
-
-      <div className="relative p-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="rounded-xl border border-slate-200 bg-white/80 p-2.5 text-slate-800 backdrop-blur dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100">
-            {icon}
-          </div>
-
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/70 px-2.5 py-1 text-[10px] font-semibold text-slate-500 backdrop-blur transition group-hover:text-violet-700 dark:bg-slate-800/80 dark:text-slate-400 dark:group-hover:text-violet-300">
-            Open
-            <span className="transition-transform group-hover:translate-x-0.5"><ArrowIcon /></span>
-          </span>
-        </div>
-
-        <h3 className="mt-3 min-w-0 truncate text-sm font-semibold text-slate-900 dark:text-white">
-          {title}
-        </h3>
-
-        <p className="mt-1.5 truncate text-xs leading-5 text-slate-600 dark:text-slate-400" title={desc}>
-          {desc}
-        </p>
-      </div>
-    </button>
   );
 }
 
