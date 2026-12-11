@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { Dialog, DialogPanel, DialogTitle } from "@headlessui/react";
+import "./IssuesWorkspace.css";
 import { useSearchParams } from "react-router-dom";
 import {
   createStudentComplaint,
@@ -428,9 +430,9 @@ export default function StudentComplaintsPage() {
         : "Optional · PDF, images or Word (DOC/DOCX) · Max 5 files, 10 MB each."}
     >
       <input
-        type="file" multiple
+        type="file" multiple aria-label="Supporting attachments"
         accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.bmp,.doc,.docx"
-        onChange={handleFiles} disabled={submitting} className="field-control text-xs"
+        onChange={handleFiles} disabled={submitting} className="issue-file-input field-control text-xs"
       />
       {retainedAttachments.length > 0 && <div className="mt-2 space-y-1.5">
         {retainedAttachments.map((file, index) => (
@@ -456,21 +458,12 @@ export default function StudentComplaintsPage() {
   );
 
   return (
-    <div className="w-full space-y-5 pb-8">
-      <section className="relative overflow-hidden rounded-[30px] border border-slate-200 bg-gradient-to-br from-white via-violet-50/50 to-sky-50/60 p-5 shadow-sm dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950 sm:p-6 lg:p-7">
-        <div className="pointer-events-none absolute -right-20 -top-20 h-52 w-52 rounded-full bg-violet-300/20 blur-3xl dark:bg-violet-500/10" />
+    <div className="issue-workspace issue-student w-full space-y-4 pb-6">
+      <section className="issue-student-heading relative overflow-hidden rounded-[30px] border border-slate-200 bg-gradient-to-br from-white via-violet-50/50 to-sky-50/60 p-5 shadow-sm dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950 sm:p-6 lg:p-7">
+
         <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-violet-200 bg-white/80 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-violet-700 dark:border-violet-500/20 dark:bg-slate-800/80 dark:text-violet-300">
-              <IssueIcon />
-              Student Support
-            </div>
-            <h1 className="mt-3 text-2xl font-black tracking-tight text-slate-950 dark:text-white sm:text-3xl">
-              Issues
-            </h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600 dark:text-slate-400">
-              Review submitted issues and teacher replies. The form stays hidden until you need to create a new issue.
-            </p>
+            <h1 className="issue-title flex items-center gap-2 text-slate-950 dark:text-white"><span className="issue-heading-icon"><IssueIcon /></span> Issues</h1>
           </div>
 
           <button
@@ -496,7 +489,7 @@ export default function StudentComplaintsPage() {
         </div>
       ) : null}
 
-      <section className="overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <section className="issue-surface overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-col gap-3 border-b border-slate-100 px-4 py-4 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <div>
             <h2 className="text-base font-bold text-slate-900 dark:text-white">My issues</h2>
@@ -507,7 +500,7 @@ export default function StudentComplaintsPage() {
 
           <div className="flex flex-col gap-2 sm:flex-row">
             <select
-              value={categoryFilter}
+              value={categoryFilter} aria-label="Filter by issue category"
               onChange={(event) => setCategoryFilter(event.target.value)}
               className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
@@ -517,7 +510,7 @@ export default function StudentComplaintsPage() {
               <option value="general">General</option>
             </select>
             <select
-              value={statusFilter}
+              value={statusFilter} aria-label="Filter by issue status"
               onChange={(event) => setStatusFilter(event.target.value)}
               className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
@@ -561,21 +554,13 @@ export default function StudentComplaintsPage() {
       </section>
 
       {formOpen ? (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-5">
-          <button
-            type="button"
-            className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm"
-            onClick={closeForm}
-            aria-label="Close issue form"
-          />
-
-          <div className="relative max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-[28px] border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
-            <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-slate-100 bg-white/95 px-5 py-4 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 sm:px-6">
+        <Dialog open onClose={closeForm} className="issue-dialog relative z-[70]">
+          <div className="issue-overlay fixed inset-0 bg-slate-950/60 backdrop-blur-sm" aria-hidden="true" />
+          <div className="fixed inset-0 flex items-center justify-center p-3 sm:p-5">
+          <DialogPanel className="issue-modal-panel relative w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="issue-modal-header flex items-start justify-between gap-3 border-b border-slate-100 bg-white/95 px-5 py-4 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 sm:px-6">
               <div>
-                <div className="text-lg font-black text-slate-950 dark:text-white">{editingId ? "Edit Issue" : "Create Issue"}</div>
-                <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  {editingId ? "Update your application, attachments or eligible attendance sessions." : "Choose the course and issue type. Relevant options will load automatically."}
-                </div>
+                <DialogTitle className="text-lg font-bold text-slate-950 dark:text-white">{editingId ? "Edit Issue" : "Create Issue"}</DialogTitle>
               </div>
               <button
                 type="button"
@@ -588,7 +573,8 @@ export default function StudentComplaintsPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-5 p-5 sm:p-6">
+            <form onSubmit={handleSubmit} className="issue-modal-form">
+              <div className="issue-modal-body space-y-4 p-4 sm:p-5">
               {editConflict && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">This application is no longer current. Close this form to refresh your issues before making any further changes.</div>}
               {formError ? (
                 <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">
@@ -652,7 +638,7 @@ export default function StudentComplaintsPage() {
                       disabled={!!editingId || submitting || (!!selectedCourse && !issueCategoryAccess(selectedCourse.complaintSettings, value, accessClock).allowed)}
                       title={issueCategoryAccess(selectedCourse?.complaintSettings, value, accessClock).message}
                       className={[
-                        "flex min-h-[70px] disabled:cursor-not-allowed disabled:opacity-40 flex-col items-center justify-center gap-1.5 rounded-2xl border px-2 py-3 text-xs font-bold transition",
+                        "issue-category flex min-h-[70px] disabled:cursor-not-allowed disabled:opacity-40 flex-col items-center justify-center gap-1.5 rounded-2xl border px-2 py-3 text-xs font-bold transition",
                         category === value
                           ? "border-violet-300 bg-violet-50 text-violet-700 ring-2 ring-violet-500/10 dark:border-violet-500/40 dark:bg-violet-500/10 dark:text-violet-300"
                           : "border-slate-200 bg-slate-50 text-slate-600 hover:border-violet-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300",
@@ -720,7 +706,7 @@ export default function StudentComplaintsPage() {
                   ) : attendanceOptions.length === 0 ? (
                     <EmptyContext text="No unreported absent attendance records are available for this course." />
                   ) : (
-                    <div className="max-h-64 space-y-2 overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50 p-2 dark:border-slate-700 dark:bg-slate-800/60">
+                    <div className="issue-session-list max-h-64 space-y-2 overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50 p-2 dark:border-slate-700 dark:bg-slate-800/60">
                       {attendanceOptions.map((row) => {
                         const key = getAttendanceKey(formCourseId, row.date, row.period);
                         const checked = attendanceSelections.includes(key);
@@ -728,9 +714,9 @@ export default function StudentComplaintsPage() {
                           <label
                             key={key}
                             className={[
-                              "flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-3 transition",
+                              "issue-session flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 transition",
                               checked
-                                ? "border-rose-300 bg-rose-50 dark:border-rose-500/30 dark:bg-rose-500/10"
+                                ? "border-violet-300 bg-violet-50 dark:border-violet-500/40 dark:bg-violet-500/10"
                                 : "border-slate-200 bg-white hover:border-rose-200 dark:border-slate-700 dark:bg-slate-900",
                             ].join(" ")}
                           >
@@ -789,7 +775,8 @@ export default function StudentComplaintsPage() {
 
               {category === "general" && attachmentField}
 
-              <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
+              </div>
+              <div className="issue-modal-footer flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                 <button
                   type="button"
                   onClick={closeForm}
@@ -808,8 +795,9 @@ export default function StudentComplaintsPage() {
                 </button>
               </div>
             </form>
+          </DialogPanel>
           </div>
-        </div>
+        </Dialog>
       ) : null}
     </div>
   );
@@ -835,7 +823,7 @@ function IssueCard({ item, onEdit, editAccess }) {
         : "border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-500/20 dark:bg-violet-500/10 dark:text-violet-300";
 
   return (
-    <article className="rounded-[24px] border border-slate-200 bg-slate-50/50 p-4 transition hover:border-violet-200 hover:bg-white dark:border-slate-700 dark:bg-slate-800/40 dark:hover:border-violet-500/30 dark:hover:bg-slate-800 sm:p-5">
+    <article className="issue-student-card rounded-[24px] border border-slate-200 bg-slate-50/50 p-4 transition hover:border-violet-200 hover:bg-white dark:border-slate-700 dark:bg-slate-800/40 dark:hover:border-violet-500/30 dark:hover:bg-slate-800 sm:p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="text-xs font-black uppercase tracking-[0.12em] text-violet-600 dark:text-violet-300">
@@ -866,7 +854,7 @@ function IssueCard({ item, onEdit, editAccess }) {
         ))}
       </div>
 
-      <div className="mt-4 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm leading-6 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+      <div className="issue-application mt-4 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm leading-6 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
         {item.message || (item.attachments?.length ? "Application submitted as attachment(s)." : "No written application provided.")}
       </div>
 
@@ -877,7 +865,7 @@ function IssueCard({ item, onEdit, editAccess }) {
           </a>
         ) : <span key={index} className="text-xs text-slate-400">{file.name} (unavailable)</span>)}
       </div>}
-      <div className="mt-3 rounded-2xl border border-slate-200 bg-white/70 px-4 py-3 dark:border-slate-700 dark:bg-slate-900/70">
+      <div className="issue-teacher-reply mt-3 rounded-2xl border border-slate-200 bg-white/70 px-4 py-3 dark:border-slate-700 dark:bg-slate-900/70">
         <div className="text-[10px] font-black uppercase tracking-[0.12em] text-slate-400">Teacher reply</div>
         <div className={`mt-1 text-sm leading-6 ${item.reply ? "text-slate-700 dark:text-slate-200" : "italic text-slate-400"}`}>
           {item.reply || "No reply yet."}

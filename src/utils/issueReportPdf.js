@@ -73,12 +73,12 @@ export function createIssueReportPdf(report, teacher = {}) {
   let y = 0, issueIndex = 0;
   function rule(at) { doc.setDrawColor(LINE); doc.setLineWidth(0.65); doc.line(M, at, W - M, at); }
   function header(first = false) {
-    doc.setFillColor('#18263c'); doc.rect(0, 0, W, first ? 113 : 73, 'F');
-    doc.setFillColor('#8e8bdf'); doc.rect(M, 24, 4, first ? 64 : 32, 'F');
-    draw('BANGLADESH UNIVERSITY OF BUSINESS AND TECHNOLOGY', M + 14, 34, 8.6, '#d7e0ee', true);
-    draw('Student Issue Report', M + 14, first ? 65 : 55, first ? 24 : 15, '#ffffff', true);
-    if (first) draw('APPLICATIONS  /  REVIEW  /  RESOLUTION', M + 14, 88, 9, '#d7e0ee');
-    y = first ? 137 : 95;
+    // Ink-efficient, white A4 header; consistent on continuation pages.
+    doc.setFillColor(ACCENT); doc.rect(M, 30, 3, first ? 42 : 32, 'F');
+    draw('BANGLADESH UNIVERSITY OF BUSINESS AND TECHNOLOGY', M + 13, 39, 8.6, MUTED, true);
+    draw('Student Issue Report', M + 13, first ? 64 : 56, first ? 22 : 15, INK, true);
+    rule(first ? 80 : 69);
+    y = first ? 101 : 88;
   }
   function newPage(continuation = false) {
     doc.addPage(); header();
@@ -132,16 +132,16 @@ export function createIssueReportPdf(report, teacher = {}) {
     const headers = ['Issue type', ...statusKeys.map(key => STATUS[key] || 'Other'), 'Total'];
     const labelW = otherStatus ? 112 : 135;
     const countW = (CW - labelW) / (headers.length - 1);
-    const rowH = 31, headH = 32;
+    const rowH = 27, headH = 29;
     ensure(45 + headH + summaryRows.length * rowH);
     draw('ISSUE SUMMARY', M, y, 11, ACCENT, true); y += 17;
-    draw('Applications by issue type and current status', M, y, 9.5, MUTED); y += 13;
+    
     const top = y;
-    doc.setFillColor('#18263c'); doc.rect(M, y, CW, headH, 'F');
-    draw(headers[0], M + 12, y + 20, 9, '#ffffff', true);
+    doc.setFillColor('#edf0f5'); doc.rect(M, y, CW, headH, 'F');
+    draw(headers[0], M + 12, y + 20, 9, INK, true);
     headers.slice(1).forEach((label, i) => {
       const cx = M + labelW + countW * (i + 0.5);
-      draw(label, cx - width(label, 8.5, true) / 2, y + 20, 8.5, '#ffffff', true);
+      draw(label, cx - width(label, 8.5, true) / 2, y + 20, 8.5, INK, true);
     });
     y += headH;
     summaryRows.forEach((row, index) => {
@@ -171,7 +171,6 @@ export function createIssueReportPdf(report, teacher = {}) {
   textBlock('Archived course and saved historical applications are included; evidence files are listed by name only.', { size: 9, color: MUTED, leading: 14 });
   y += 10;
   if (issues.length) {
-    textBlock('Individual applications and teacher replies begin on the next page.', { size: 9, color: MUTED, leading: 14 });
     newPage();
     textBlock('APPLICATION REGISTER', { size: 10, color: ACCENT, bold: true }); y += 6;
   } else {

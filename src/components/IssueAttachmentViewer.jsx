@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import JSZip from "jszip";
+import { Dialog, DialogPanel, DialogTitle } from "@headlessui/react";
+import "../pages/IssuesWorkspace.css";
 
 const extensionOf = (name = "") => String(name).split(".").pop().toLowerCase();
 
@@ -10,14 +12,6 @@ export default function IssueAttachmentViewer({ file, onClose }) {
   const [loading, setLoading] = useState(false);
   const [enableOfficeViewer, setEnableOfficeViewer] = useState(false);
   const ext = extensionOf(file?.name);
-  useEffect(() => {
-    if (!file) return undefined;
-    const oldOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onEscape = (event) => event.key === "Escape" && onClose();
-    document.addEventListener("keydown", onEscape);
-    return () => { document.body.style.overflow = oldOverflow; document.removeEventListener("keydown", onEscape); };
-  }, [file, onClose]);
   useEffect(() => {
     if (!file?.url || ext !== "docx") return;
     let cancelled = false;
@@ -50,18 +44,19 @@ export default function IssueAttachmentViewer({ file, onClose }) {
   const wordDoc = ext === "docx";
   const legacyDoc = ext === "doc";
   return (
-    <div className="fixed inset-0 z-[125] flex items-center justify-center bg-slate-950/80 p-2 backdrop-blur-sm sm:p-5"
-      role="dialog" aria-modal="true" aria-label={`Preview ${file.name}`} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-950 shadow-2xl">
-        <header className="flex items-center justify-between gap-3 border-b border-slate-800 px-4 py-3 sm:px-5">
+    <Dialog open onClose={onClose} className="issue-dialog issue-viewer relative z-[125]">
+      <div className="issue-overlay fixed inset-0 bg-slate-950/75 backdrop-blur-sm" aria-hidden="true" />
+      <div className="fixed inset-0 flex items-center justify-center p-2 sm:p-5">
+      <DialogPanel className="issue-modal-panel issue-preview-panel flex w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+        <header className="issue-modal-header flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-800 sm:px-5">
           <div className="min-w-0">
-            <p className="truncate text-sm font-bold text-white">{file.name}</p>
-            <p className="mt-1 text-xs text-slate-400">Student supporting document · {ext.toUpperCase()}</p>
+            <DialogTitle className="truncate text-sm font-bold text-slate-900 dark:text-white">{file.name}</DialogTitle>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{ext.toUpperCase()}</p>
           </div>
           <button onClick={onClose} type="button" aria-label="Close viewer"
-            className="shrink-0 rounded-xl border border-slate-700 px-3 py-2 text-xs font-semibold text-slate-100 hover:bg-slate-800">Close ✕</button>
+            className="shrink-0 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-100 dark:hover:bg-slate-800">Close ✕</button>
         </header>
-        <div className="min-h-0 flex-1 overflow-auto bg-slate-900">
+        <div className="min-h-0 flex-1 overflow-auto bg-slate-100 dark:bg-slate-950">
           {pdf && <iframe title={file.name} src={file.url} className="h-full w-full border-0 bg-white" />}
           {image && <div className="flex h-full items-center justify-center p-4"><img alt={file.name} src={file.url} className="max-h-full max-w-full object-contain" /></div>}
           {wordDoc && (enableOfficeViewer ? (
@@ -90,7 +85,8 @@ export default function IssueAttachmentViewer({ file, onClose }) {
             </div></div>
           ))}
         </div>
+      </DialogPanel>
       </div>
-    </div>
+    </Dialog>
   );
 }

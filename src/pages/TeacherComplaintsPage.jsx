@@ -9,9 +9,16 @@ import {
 } from "../services/complaintService";
 import { fetchTeacherCourses, updateCourseRequest } from "../services/courseService";
 import Swal from "sweetalert2";
+import "./IssuesWorkspace.css";
+
 import { attendanceIssueRefs, issueCategoryAccess } from "../utils/issueAccess";
 import IssueAttachmentViewer from "../components/IssueAttachmentViewer";
 import IssueReportModal, { ReportDownloadIcon } from "../components/IssueReportModal";
+
+const issueDialog = Swal.mixin({
+  customClass: { popup: "issue-confirm", confirmButton: "issue-confirm-primary", cancelButton: "issue-confirm-secondary" },
+  buttonsStyling: false,
+});
 
 const STATUS_BADGE_CLASSES = {
   open: "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:border-rose-500/20",
@@ -225,7 +232,7 @@ export default function TeacherComplaintsPage() {
     const pendingCount = includeAllPending ? related.length : 1;
     const sessionCount = (includeAllPending ? related : [selected])
       .reduce((count, issue) => count + attendanceIssueRefs(issue).length, 0);
-    const confirm = await Swal.fire({
+    const confirm = await issueDialog.fire({
       icon: "question", title: "Approve attendance correction?",
       html: `This will mark <b>${sessionCount} class(es) present</b> and resolve <b>${pendingCount} issue(s)</b>. Please verify the submitted application and evidence first.`,
       showCancelButton: true, confirmButtonText: "Yes, approve", reverseButtons: true,
@@ -246,14 +253,14 @@ export default function TeacherComplaintsPage() {
       }));
       setSelected(updated);
       setReplyDraft(updated.reply || "");
-      Swal.fire({
+      issueDialog.fire({
         icon: "success", title: "Attendance updated",
         text: `${res.updatedSessions} session(s) updated · ${res.resolvedCount} application(s) resolved.`,
         timer: 2000, showConfirmButton: false,
       });
     } catch (err) {
       await refreshChangedIssue(err);
-      Swal.fire({ icon: "error", title: "Unable to resolve",
+      issueDialog.fire({ icon: "error", title: "Unable to resolve",
         text: err?.response?.data?.message || "Attendance correction failed." });
     } finally {
       setSaving(false);
@@ -312,7 +319,7 @@ export default function TeacherComplaintsPage() {
         })
       );
 
-      Swal.fire({
+      issueDialog.fire({
         icon: "success",
         title: nextValue ? "Issues opened" : "Issues closed",
         text: nextValue
@@ -323,7 +330,7 @@ export default function TeacherComplaintsPage() {
       });
     } catch (err) {
       console.error(err);
-      Swal.fire({
+      issueDialog.fire({
         icon: "error",
         title: "Failed",
         text:
@@ -384,18 +391,18 @@ export default function TeacherComplaintsPage() {
       setCourses((prev) => prev.map((item) => getCourseId(item) === id
         ? { ...item, complaintSettings: nextSettings } : item));
       setSettingsDraft((prev) => { const next = { ...prev }; delete next[id]; return next; });
-      Swal.fire({ icon: "success", title: draft.editingMode === "temporary" ? "Temporary rule scheduled" : "Default rules saved",
+      issueDialog.fire({ icon: "success", title: draft.editingMode === "temporary" ? "Temporary rule scheduled" : "Default rules saved",
         text: draft.editingMode === "temporary" ? "Previous course permissions will return automatically after the end time." : undefined,
         timer: 2000, showConfirmButton: false });
     } catch (err) {
-      Swal.fire({ icon: "error", title: "Could not save settings",
+      issueDialog.fire({ icon: "error", title: "Could not save settings",
         text: err?.response?.data?.message || err?.message || "Please try again." });
     } finally { setTogglingCourseId(""); }
   };
 
   const applyBulkAccess = async (action, payload = {}) => {
     if (!courses.length) return;
-    const confirm = await Swal.fire({ icon: "question", title: "Apply to all active courses?",
+    const confirm = await issueDialog.fire({ icon: "question", title: "Apply to all active courses?",
       text: `${courses.length} active course(s) will receive this setting. ${action === "temporary" ? "Saved defaults will be restored when the window expires." : "Immediate changes will replace any active temporary overrides."}`,
       showCancelButton: true, confirmButtonText: "Apply to all", reverseButtons: true });
     if (!confirm.isConfirmed) return;
@@ -407,26 +414,26 @@ export default function TeacherComplaintsPage() {
         complaintSettings: settingsById.get(String(getCourseId(course))) || course.complaintSettings })));
       setSettingsDraft({});
       setCentralMessage(`${result.modifiedCount ?? 0} of ${result.matchedCount ?? 0} active courses updated.`);
-      Swal.fire({ icon: "success", title: "Course access updated",
+      issueDialog.fire({ icon: "success", title: "Course access updated",
         text: `${result.modifiedCount ?? 0} course(s) updated.`, timer: 1700, showConfirmButton: false });
     } catch (err) {
-      Swal.fire({ icon: "error", title: "Unable to update courses",
+      issueDialog.fire({ icon: "error", title: "Unable to update courses",
         text: err?.response?.data?.message || err?.message || "Please try again." });
     } finally { setTogglingCourseId(""); }
   };
 
   const applyCentralTemporary = () => {
     if (needsCategories(centralMode) && !centralCategories.length) {
-      Swal.fire({ icon: "warning", text: "Select at least one category." });
+      issueDialog.fire({ icon: "warning", text: "Select at least one category." });
       return;
     }
     if (!centralEnd) {
-      Swal.fire({ icon: "warning", text: "Choose an end time for automatic restoration." });
+      issueDialog.fire({ icon: "warning", text: "Choose an end time for automatic restoration." });
       return;
     }
     const startAt = toIsoDate(centralStart), endAt = toIsoDate(centralEnd);
     if (new Date(endAt).getTime() <= Date.now() || (startAt && endAt <= startAt)) {
-      Swal.fire({ icon: "warning", text: "End time must be in the future and after the start time." });
+      issueDialog.fire({ icon: "warning", text: "End time must be in the future and after the start time." });
       return;
     }
     return applyBulkAccess("temporary", { temporaryOverride: { mode: centralMode,
@@ -441,8 +448,8 @@ export default function TeacherComplaintsPage() {
       setCourses((prev) => prev.map((item) => getCourseId(item) === id
         ? { ...item, complaintSettings: updated?.complaintSettings || { ...item.complaintSettings, temporaryOverride: null } } : item));
       setSettingsDraft((prev) => { const next = { ...prev }; delete next[id]; return next; });
-      Swal.fire({ icon: "success", title: "Default access restored", timer: 1300, showConfirmButton: false });
-    } catch (err) { Swal.fire({ icon: "error", text: err?.response?.data?.message || "Could not remove temporary rule" }); }
+      issueDialog.fire({ icon: "success", title: "Default access restored", timer: 1300, showConfirmButton: false });
+    } catch (err) { issueDialog.fire({ icon: "error", text: err?.response?.data?.message || "Could not remove temporary rule" }); }
     finally { setTogglingCourseId(""); }
   };
 
@@ -536,6 +543,13 @@ export default function TeacherComplaintsPage() {
     setSelected(c);
     setIncludeAllPending(false);
     setReplyDraft(c.reply || "");
+    requestAnimationFrame(() => {
+      const detail = document.getElementById("issue-detail");
+      if (!detail) return;
+      const scroll = detail.querySelector(".issue-detail-scroll");
+      if (scroll) scroll.scrollTop = 0;
+      if (window.innerWidth < 1200) detail.scrollIntoView({ block: "start", behavior: "instant" });
+    });
   };
 
   const handleSaveReplyOnly = async () => {
@@ -547,7 +561,7 @@ export default function TeacherComplaintsPage() {
       setComplaints((prev) => prev.map((c) => (c._id === updated._id ? updated : c)));
       setSelected(updated);
 
-      Swal.fire({
+      issueDialog.fire({
         icon: "success",
         title: "Saved",
         text: "Reply saved successfully.",
@@ -557,7 +571,7 @@ export default function TeacherComplaintsPage() {
     } catch (err) {
       console.error(err);
       await refreshChangedIssue(err);
-      Swal.fire({
+      issueDialog.fire({
         icon: "error",
         title: "Failed",
         text: err?.response?.data?.message || "Failed to save reply. Please try again.",
@@ -576,7 +590,7 @@ export default function TeacherComplaintsPage() {
       setComplaints((prev) => prev.map((c) => (c._id === updated._id ? updated : c)));
       setSelected(updated);
 
-      Swal.fire({
+      issueDialog.fire({
         icon: "success",
         title: "Updated",
         text: `Issue marked as ${STATUS_LABEL[newStatus] || newStatus}.`,
@@ -586,7 +600,7 @@ export default function TeacherComplaintsPage() {
     } catch (err) {
       console.error(err);
       await refreshChangedIssue(err);
-      Swal.fire({
+      issueDialog.fire({
         icon: "error",
         title: "Failed",
         text: err?.response?.data?.message || "Failed to update issue. Please try again.",
@@ -599,7 +613,7 @@ export default function TeacherComplaintsPage() {
   const confirmReject = async () => {
     if (!selected) return;
 
-    const result = await Swal.fire({
+    const result = await issueDialog.fire({
       title: "Reject issue?",
       text: "This will mark the issue as rejected.",
       icon: "warning",
@@ -617,7 +631,7 @@ export default function TeacherComplaintsPage() {
   const confirmResolve = async () => {
     if (!selected) return;
 
-    const result = await Swal.fire({
+    const result = await issueDialog.fire({
       title: "Mark resolved?",
       text: "This will mark the issue as resolved.",
       icon: "question",
@@ -645,25 +659,14 @@ export default function TeacherComplaintsPage() {
     "bg-slate-50 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700";
 
   return (
-    <div className="mx-auto space-y-8 px-4 py-1 md:px-6">
+    <div className="issue-workspace issue-teacher mx-auto space-y-4 px-0 py-1 md:px-2">
       {reportOpen && <IssueReportModal onClose={() => setReportOpen(false)} />}
-      <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+      <div className="issue-heading flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <div className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
-            <ChatIcon />
-            Issues Center
-          </div>
-
-          <h1 className="mt-3 text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            Review & Reply
-          </h1>
-
-          <p className="mt-2 max-w-2xl text-sm text-slate-500 dark:text-slate-400">
-            Review student issues, reply clearly, and update issue status from one place.
-          </p>
+          <h1 className="issue-title flex items-center gap-2 text-slate-900 dark:text-slate-100"><span className="issue-heading-icon"><ChatIcon /></span> Issues</h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="issue-heading-actions flex flex-wrap items-center gap-2">
           <StatChip label="Total" value={stats.total} />
           <StatChip label="Open" value={stats.open} tone="open" />
           <StatChip label="In Review" value={stats.inReview} tone="in_review" />
@@ -683,7 +686,7 @@ export default function TeacherComplaintsPage() {
         </div>
       </div>
 
-      <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <section className="issue-access issue-surface overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div
           className={`flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between ${
             showCourseControls ? "border-b border-slate-100 dark:border-slate-800" : ""
@@ -694,10 +697,10 @@ export default function TeacherComplaintsPage() {
               Student Issue Submission
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-              <span>Course-wise access is hidden until needed.</span>
+              
               {!courseSettingsLoading && courses.length > 0 && (
                 <>
-                  <span className="hidden text-slate-300 sm:inline dark:text-slate-700">•</span>
+                  
                   <span className="font-semibold text-emerald-700 dark:text-emerald-300">
                     {courseSubmissionStats.open} open
                   </span>
@@ -731,7 +734,7 @@ export default function TeacherComplaintsPage() {
               <div className="rounded-2xl border border-dashed border-slate-200 p-5 text-center text-sm text-slate-500 dark:border-slate-700">No active courses found.</div>
             ) : (
               <div className="space-y-5">
-                <section className="overflow-hidden rounded-2xl border border-indigo-200/70 bg-indigo-50/50 dark:border-indigo-500/20 dark:bg-indigo-500/[0.04]">
+                <section className="issue-access-central overflow-hidden rounded-2xl border border-indigo-200/70 bg-indigo-50/50 dark:border-indigo-500/20 dark:bg-indigo-500/[0.04]">
                   <div className="flex flex-wrap items-start justify-between gap-3 border-b border-indigo-100 p-4 dark:border-indigo-500/15">
                     <div>
                       <div className="text-sm font-bold text-slate-900 dark:text-white">Central issue management</div>
@@ -812,7 +815,7 @@ export default function TeacherComplaintsPage() {
                     const active = tempRule?.endAt && accessClock < new Date(tempRule.endAt).getTime() ? tempRule : null;
                     const legacySchedules = CATEGORY_ORDER.filter((cat) => course?.complaintSettings?.categories?.[cat]?.startAt || course?.complaintSettings?.categories?.[cat]?.endAt);
                     return (
-                      <section key={id} className="min-w-0 rounded-2xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-700 dark:bg-slate-950/40">
+                      <section key={id} className="issue-access-course min-w-0 rounded-2xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-700 dark:bg-slate-950/40">
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div className="min-w-0">
                             <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">{course.code} – {course.title}</h4>
@@ -910,13 +913,11 @@ export default function TeacherComplaintsPage() {
         )}
       </section>
 
-      <div className="rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-800">
+      <div className="issue-filters issue-surface rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="issue-filter-heading flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-800">
           <div>
             <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">Filters</div>
-            <div className="text-xs text-slate-500 dark:text-slate-400">
-              Narrow down by type, status, course, or keywords
-            </div>
+
           </div>
 
           <button
@@ -927,13 +928,13 @@ export default function TeacherComplaintsPage() {
               setCourseFilter("all");
               setSearch("");
             }}
-            className="rounded-lg px-2 py-1 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+            className="issue-reset rounded-lg px-2 py-1 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
           >
             Reset
           </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 p-5 md:grid-cols-12">
+        <div className="issue-filter-fields grid grid-cols-1 gap-3 p-3 md:grid-cols-12">
           <div className="md:col-span-3">
             <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-300">
               Type
@@ -1018,9 +1019,9 @@ export default function TeacherComplaintsPage() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.7fr),minmax(380px,1fr)]">
-        <div className="rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-800">
+      <div className="issue-inbox grid grid-cols-1 gap-4">
+        <div id="issue-list" className="issue-list issue-surface rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="issue-panel-heading flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-800">
             <div>
               <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Issues
@@ -1036,13 +1037,13 @@ export default function TeacherComplaintsPage() {
             </label>
           </div>
 
-          <div className="max-h-[70vh] overflow-y-auto p-3">
+          <div className="issue-list-scroll max-h-[70vh] overflow-y-auto p-3">
             {filteredComplaints.length === 0 && !loading ? (
               <div className="rounded-2xl border border-dashed border-slate-200 px-6 py-12 text-center text-sm text-slate-400 dark:border-slate-700 dark:text-slate-500">
                 No issues found for the current filters.
               </div>
             ) : (
-              <div className="space-y-3">
+              <div className="issue-list-rows space-y-2">
                 {displayComplaints.map((c) => {
                   const badgeClass =
                     STATUS_BADGE_CLASSES[c.status] ||
@@ -1063,14 +1064,16 @@ export default function TeacherComplaintsPage() {
                       key={c._id}
                       type="button"
                       onClick={() => handleSelectComplaint(c)}
-                      className={`w-full rounded-2xl border p-4 text-left transition ${
+                      aria-pressed={isActive}
+                      disabled={saving}
+                      className={`issue-row w-full rounded-2xl border p-4 text-left transition ${
                         isActive
                           ? "border-indigo-300 bg-indigo-50/70 shadow-sm dark:border-indigo-500/30 dark:bg-indigo-500/10"
                           : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700 dark:hover:bg-slate-800/60"
                       }`}
                     >
-                      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                        <div className="grid flex-1 grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                      <div className="issue-row-layout flex flex-col gap-3">
+                        <div className="issue-row-data grid min-w-0 flex-1 grid-cols-2 gap-3">
                           <div>
                             <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
                               Date
@@ -1133,7 +1136,7 @@ export default function TeacherComplaintsPage() {
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-between gap-3 lg:flex-col lg:items-end">
+                        <div className="issue-row-actions flex items-center justify-between gap-2">
                           <span
                             className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${badgeClass}`}
                           >
@@ -1154,9 +1157,9 @@ export default function TeacherComplaintsPage() {
           </div>
         </div>
 
-        <div className="h-fit rounded-3xl border border-slate-200 bg-white shadow-sm xl:sticky xl:top-4 dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-800">
-            <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">Details</div>
+        <div id="issue-detail" className="issue-detail issue-surface rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900" tabIndex={-1}>
+          <div className="issue-panel-heading flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-800">
+            <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100"><button type="button" className="issue-back" aria-label="Back to issues" onClick={() => document.getElementById("issue-list")?.scrollIntoView({ block: "start", behavior: "instant" })}><ArrowLeftIcon /></button>Details</div>
 
             {selected ? (
               <span
@@ -1169,7 +1172,7 @@ export default function TeacherComplaintsPage() {
             )}
           </div>
 
-          <div className="p-5">
+          <div className="issue-detail-scroll p-4">
             {!selected ? (
               <div className="py-14 text-center">
                 <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800">
@@ -1183,8 +1186,8 @@ export default function TeacherComplaintsPage() {
                 </p>
               </div>
             ) : (
-              <div className="space-y-5">
-                <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-950/50">
+              <div className="issue-detail-content space-y-4">
+                <div className="issue-detail-summary rounded-2xl border border-slate-200 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-950/50">
                   <div className="text-lg font-bold leading-snug text-slate-900 dark:text-slate-100">
                     {selected.course?.code || "—"} – {selected.course?.title || "Untitled Course"}
                   </div>
@@ -1227,12 +1230,12 @@ export default function TeacherComplaintsPage() {
                     Student application
                     {selected.studentEditedAt && <span className="ml-2 normal-case font-medium text-violet-600 dark:text-violet-300">· Edited {new Date(selected.studentEditedAt).toLocaleString("en-GB", { timeZone: "Asia/Dhaka" })}</span>}
                   </div>
-                  <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm leading-6 text-slate-800 shadow-sm whitespace-pre-wrap dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200">
+                  <div className="issue-application rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm leading-6 text-slate-800 shadow-sm whitespace-pre-wrap dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200">
                     {selected.message || (selected.attachments?.length ? "Application submitted as attachment(s)." : "No message provided.")}
                   </div>
                 </div>
 
-                {selectedCategory === "attendance" && (
+                {selectedCategory === "attendance" && otherPendingAttendanceCount > 0 && (
                   <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800/50">
                     <div className="mb-2 text-xs font-bold text-slate-800 dark:text-slate-200">
                       Other pending applications from this student · {complaints.filter((c) => c.category === "attendance" && isSameStudentCourse(c, selected) && ["open", "in_review"].includes(c.status) && c._id !== selected._id).length}
@@ -1243,7 +1246,7 @@ export default function TeacherComplaintsPage() {
                           <div className="font-semibold text-slate-800 dark:text-white">{attendanceIssueRefs(issue).map((ref) => `${ref.date} (P${ref.period})`).join(" · ")}</div>
                           <p className="mt-1 whitespace-pre-wrap text-slate-600 dark:text-slate-300">{issue.message || (issue.attachments?.length ? "Application submitted as attachment(s)." : "No message provided.")}</p>
                           {!!issue.attachments?.length && <div className="mt-2 flex flex-wrap gap-2">
-                            {issue.attachments.map((file, i) => <button key={i} type="button" disabled={!file.url} onClick={() => setPreviewFile(file)} className="rounded-lg border border-violet-200 px-3 py-1.5 text-xs font-semibold text-violet-700 dark:border-violet-500/30 dark:text-violet-300">View · {file.name}</button>)}
+                            {issue.attachments.map((file, i) => <button key={i} type="button" disabled={!file.url} onClick={() => setPreviewFile(file)} className="issue-evidence-link rounded-lg border border-violet-200 px-3 py-1.5 text-xs font-semibold text-violet-700 dark:border-violet-500/30 dark:text-violet-300">View · {file.name}</button>)}
                           </div>}
                         </div>
                       ))}
@@ -1256,8 +1259,8 @@ export default function TeacherComplaintsPage() {
                     <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Supporting documents</div>
                     <div className="flex flex-wrap gap-2">
                       {selected.attachments.map((file, i) => (
-                        <div key={i} className="flex max-w-full items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-900">
-                          <span className="max-w-[210px] truncate text-xs font-semibold text-slate-700 dark:text-slate-200" title={file.name}>📎 {file.name}</span>
+                        <div key={i} className="issue-evidence flex max-w-full items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-900">
+                          <span className="max-w-[210px] truncate text-xs font-semibold text-slate-700 dark:text-slate-200" title={file.name}>{file.name}</span>
                           <button type="button" disabled={!file.url} onClick={() => setPreviewFile(file)}
                             className="shrink-0 rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-violet-700 disabled:opacity-40">View</button>
                         </div>
@@ -1272,7 +1275,7 @@ export default function TeacherComplaintsPage() {
                   </div>
 
                   <textarea
-                    className="min-h-[170px] w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 shadow-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    className="issue-reply min-h-[110px] w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 shadow-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                     placeholder={
                       selectedCategory === "attendance"
                         ? "Write a clear response (e.g., checked attendance sheet for that date/period and updated)."
@@ -1284,12 +1287,10 @@ export default function TeacherComplaintsPage() {
                     onChange={(e) => setReplyDraft(e.target.value)}
                   />
 
-                  <div className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-                    Keep the reply specific and mention the decision clearly.
-                  </div>
+
                 </div>
 
-                <div className="grid grid-cols-1 gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800 sm:grid-cols-2">
+                <div className="issue-decision-actions grid grid-cols-1 gap-2 border-t border-slate-100 pt-3 dark:border-slate-800 sm:grid-cols-2">
                   <button
                     onClick={handleSaveReplyOnly}
                     disabled={saving}
@@ -1331,7 +1332,7 @@ export default function TeacherComplaintsPage() {
                         onClick={handleResolveAttendance}
                         disabled={saving || selected.status === "resolved"}
                         data-pending-label="Updating Attendance…"
-                        className="order-4 col-span-full inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300 dark:hover:bg-emerald-500/20"
+                        className="order-4 col-span-full inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         <CheckIcon />
                         Approve Attendance Sessions
@@ -1363,7 +1364,7 @@ export default function TeacherComplaintsPage() {
                     onClick={confirmReject}
                     disabled={saving || selected.status === "rejected"}
                     data-pending-label="Rejecting…"
-                    className="order-5 col-span-full inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-slate-100 px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                    className="order-5 col-span-full inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-white px-4 py-3 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-rose-500/25 dark:bg-slate-900 dark:text-rose-300 dark:hover:bg-rose-500/10"
                   >
                     ✕ Reject Issue
                   </button>
