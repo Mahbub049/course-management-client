@@ -548,7 +548,10 @@ export default function TeacherComplaintsPage() {
       if (!detail) return;
       const scroll = detail.querySelector(".issue-detail-scroll");
       if (scroll) scroll.scrollTop = 0;
-      if (window.innerWidth < 1200) detail.scrollIntoView({ block: "start", behavior: "instant" });
+      const inbox = detail.closest(".issue-inbox");
+      if (inbox && getComputedStyle(inbox).getPropertyValue("--issue-split").trim() !== "1") {
+        detail.scrollIntoView({ block: "start", behavior: "instant" });
+      }
     });
   };
 
@@ -1019,7 +1022,7 @@ export default function TeacherComplaintsPage() {
         </div>
       )}
 
-      <div className="issue-inbox grid grid-cols-1 gap-4">
+      <div className="issue-inbox">
         <div id="issue-list" className="issue-list issue-surface rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
           <div className="issue-panel-heading flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-800">
             <div>
@@ -1037,7 +1040,7 @@ export default function TeacherComplaintsPage() {
             </label>
           </div>
 
-          <div className="issue-list-scroll max-h-[70vh] overflow-y-auto p-3">
+          <div className="issue-list-scroll">
             {filteredComplaints.length === 0 && !loading ? (
               <div className="rounded-2xl border border-dashed border-slate-200 px-6 py-12 text-center text-sm text-slate-400 dark:border-slate-700 dark:text-slate-500">
                 No issues found for the current filters.
@@ -1066,14 +1069,14 @@ export default function TeacherComplaintsPage() {
                       onClick={() => handleSelectComplaint(c)}
                       aria-pressed={isActive}
                       disabled={saving}
-                      className={`issue-row w-full rounded-2xl border p-4 text-left transition ${
+                      className={`issue-row border transition ${
                         isActive
                           ? "border-indigo-300 bg-indigo-50/70 shadow-sm dark:border-indigo-500/30 dark:bg-indigo-500/10"
                           : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700 dark:hover:bg-slate-800/60"
                       }`}
                     >
-                      <div className="issue-row-layout flex flex-col gap-3">
-                        <div className="issue-row-data grid min-w-0 flex-1 grid-cols-2 gap-3">
+                      <div className="issue-row-layout">
+                        <div className="issue-row-data">
                           <div>
                             <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
                               Date
@@ -1136,7 +1139,7 @@ export default function TeacherComplaintsPage() {
                           </div>
                         </div>
 
-                        <div className="issue-row-actions flex items-center justify-between gap-2">
+                        <div className="issue-row-actions">
                           <span
                             className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${badgeClass}`}
                           >
@@ -1172,7 +1175,7 @@ export default function TeacherComplaintsPage() {
             )}
           </div>
 
-          <div className="issue-detail-scroll p-4">
+          <div className="issue-detail-scroll">
             {!selected ? (
               <div className="py-14 text-center">
                 <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800">
