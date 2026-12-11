@@ -1,7 +1,7 @@
 import api from './api';
 
 // STUDENT: create complaint
-export const createStudentComplaint = async (payload) => {
+function issueFormData(payload) {
   // Multipart allows a single attendance application plus supporting evidence.
   const body = new FormData();
   Object.entries(payload).forEach(([key, value]) => {
@@ -14,7 +14,17 @@ export const createStudentComplaint = async (payload) => {
       body.append(key, value);
     }
   });
-  const res = await api.post('/complaints/student', body);
+  return body;
+}
+
+export const createStudentComplaint = async (payload) => {
+  const res = await api.post('/complaints/student', issueFormData(payload));
+  return res.data;
+};
+
+// STUDENT: update an existing pending complaint
+export const updateStudentComplaint = async (id, payload) => {
+  const res = await api.put(`/complaints/student/${id}`, issueFormData(payload));
   return res.data;
 };
 
@@ -31,10 +41,10 @@ export const fetchTeacherComplaints = async () => {
 };
 
 // TEACHER: reply / change status
-export const replyTeacherComplaint = async (complaintId, reply, status) => {
+export const replyTeacherComplaint = async (complaintId, reply, status, expectedRevision) => {
   const res = await api.put(`/complaints/teacher/${complaintId}`, {
     reply,
-    status,
+    status, expectedRevision,
   });
   return res.data;
 };
@@ -44,10 +54,10 @@ export const deleteCourseRequest = async (courseId) => {
   return res.data;
 };
 
-export const resolveAttendanceComplaint = async (complaintId, reply = "", includePendingForStudent = false) => {
+export const resolveAttendanceComplaint = async (complaintId, reply = "", includePendingForStudent = false, expectedRevision, reviewedRevisions) => {
   const res = await api.post(`/complaints/teacher/${complaintId}/resolve-attendance`, {
     reply,
-    includePendingForStudent,
+    includePendingForStudent, expectedRevision, reviewedRevisions,
   });
   return res.data;
 };

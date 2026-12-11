@@ -203,6 +203,20 @@ export default function TeacherComplaintsPage() {
     load();
   }, [role]);
 
+  // Never finalize an application that changed since it was displayed.
+  const refreshChangedIssue = async (err) => {
+    if (err?.response?.data?.code !== "ISSUE_CHANGED") return;
+    try {
+      const latest = await fetchTeacherComplaints();
+      setComplaints(latest || []);
+      const current = (latest || []).find((issue) => issue._id === selected?._id);
+      setSelected(current || null);
+      setReplyDraft(current?.reply || "");
+      setIncludeAllPending(false);
+      setPreviewFile(null);
+    } catch { /* Teacher can reopen the page if the network is unavailable. */ }
+  };
+
   const handleResolveAttendance = async () => {
     if (!selected) return;
     const related = complaints.filter((issue) =>
@@ -219,7 +233,8 @@ export default function TeacherComplaintsPage() {
     if (!confirm.isConfirmed) return;
     setSaving(true);
     try {
-      const res = await resolveAttendanceComplaint(selected._id, replyDraft, includeAllPending);
+      const res = await resolveAttendanceComplaint(selected._id, replyDraft, includeAllPending, selected.studentRevision || 0,
+        includeAllPending ? Object.fromEntries(related.map((issue) => [issue._id, issue.studentRevision || 0])) : undefined);
       const changed = new Map((res.complaints || []).map((issue) => [issue._id, issue]));
       const updated = res.complaint;
       setComplaints((prev) => prev.map((issue) => {
@@ -237,6 +252,7 @@ export default function TeacherComplaintsPage() {
         timer: 2000, showConfirmButton: false,
       });
     } catch (err) {
+      await refreshChangedIssue(err);
       Swal.fire({ icon: "error", title: "Unable to resolve",
         text: err?.response?.data?.message || "Attendance correction failed." });
     } finally {
@@ -527,7 +543,7 @@ export default function TeacherComplaintsPage() {
 
     setSaving(true);
     try {
-      const updated = await replyTeacherComplaint(selected._id, replyDraft, selected.status);
+      const updated = await replyTeacherComplaint(selected._id, replyDraft, selected.status, selected.studentRevision || 0);
       setComplaints((prev) => prev.map((c) => (c._id === updated._id ? updated : c)));
       setSelected(updated);
 
@@ -540,6 +556,7 @@ export default function TeacherComplaintsPage() {
       });
     } catch (err) {
       console.error(err);
+      await refreshChangedIssue(err);
       Swal.fire({
         icon: "error",
         title: "Failed",
@@ -555,7 +572,7 @@ export default function TeacherComplaintsPage() {
 
     setSaving(true);
     try {
-      const updated = await replyTeacherComplaint(selected._id, replyDraft, newStatus);
+      const updated = await replyTeacherComplaint(selected._id, replyDraft, newStatus, selected.studentRevision || 0);
       setComplaints((prev) => prev.map((c) => (c._id === updated._id ? updated : c)));
       setSelected(updated);
 
@@ -568,6 +585,7 @@ export default function TeacherComplaintsPage() {
       });
     } catch (err) {
       console.error(err);
+      await refreshChangedIssue(err);
       Swal.fire({
         icon: "error",
         title: "Failed",
@@ -1207,6 +1225,7 @@ export default function TeacherComplaintsPage() {
                 <div>
                   <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                     Student application
+                    {selected.studentEditedAt && <span className="ml-2 normal-case font-medium text-violet-600 dark:text-violet-300">· Edited {new Date(selected.studentEditedAt).toLocaleString("en-GB", { timeZone: "Asia/Dhaka" })}</span>}
                   </div>
                   <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm leading-6 text-slate-800 shadow-sm whitespace-pre-wrap dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200">
                     {selected.message || (selected.attachments?.length ? "Application submitted as attachment(s)." : "No message provided.")}

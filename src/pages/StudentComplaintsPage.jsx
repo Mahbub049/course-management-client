@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   createStudentComplaint,
+  updateStudentComplaint,
   fetchStudentComplaints,
 } from "../services/complaintService";
 import {
@@ -72,12 +73,17 @@ export default function StudentComplaintsPage() {
   const [categoryFilter, setCategoryFilter] = useState("all");
 
   const [formOpen, setFormOpen] = useState(false);
+  const [editingIssue, setEditingIssue] = useState(null);
+  const [editConflict, setEditConflict] = useState(false);
+  const [retainedAttachments, setRetainedAttachments] = useState([]);
+  const editingId = editingIssue?._id || editingIssue?.id || "";
   const [formCourseId, setFormCourseId] = useState("");
   const [category, setCategory] = useState("marks");
   const [assessmentId, setAssessmentId] = useState("");
   const [attendanceSelections, setAttendanceSelections] = useState([]);
   const [attendanceSummary, setAttendanceSummary] = useState(null);
   const [attachments, setAttachments] = useState([]);
+  const fileCount = attachments.length + retainedAttachments.length;
   const [message, setMessage] = useState("");
   const [formError, setFormError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -139,10 +145,10 @@ export default function StudentComplaintsPage() {
   }, []);
 
   const reportedAttendanceKeys = useMemo(() => new Set(
-    complaints.filter((item) => item?.category === "attendance")
+    complaints.filter((item) => item?.category === "attendance" && String(item._id || item.id) !== String(editingId))
       .flatMap((item) => attendanceIssueRefs(item).map((ref) =>
         getAttendanceKey(getComplaintCourseId(item), ref.date, ref.period)))
-  ), [complaints]);
+  ), [complaints, editingId]);
 
   const selectedCourse = useMemo(
     () => courses.find((course) => getCourseId(course) === formCourseId) || null,
@@ -156,9 +162,11 @@ export default function StudentComplaintsPage() {
   const pendingAttendanceSessions = useMemo(() => new Set(
     complaints.filter((issue) => issue.category === "attendance" &&
       String(getComplaintCourseId(issue)) === String(formCourseId) &&
+      String(issue._id || issue.id) !== String(editingId) &&
       ["open", "in_review"].includes(issue.status))
       .flatMap((issue) => attendanceIssueRefs(issue).map((ref) => `${ref.date}:${ref.period}`))
-  ).size, [complaints, formCourseId]);
+      .filter((key) => attendanceSummary?.absentKeys?.has(key))
+  ).size, [complaints, formCourseId, editingId, attendanceSummary]);
   const remainingAttendance = attendanceSummary
     ? Math.max(0, sessionsForTarget(attendanceSummary.totalPresent, attendanceSummary.totalClasses, attendanceTarget) - pendingAttendanceSessions)
     : 0;
@@ -171,6 +179,7 @@ export default function StudentComplaintsPage() {
       setAttendanceOptions([]);
       setAttendanceSummary(null);
       setAttendanceSelections([]);
+      setContextLoading(false);
       setFormError("");
 
       if (!formOpen || !formCourseId) return;
@@ -184,7 +193,7 @@ export default function StudentComplaintsPage() {
           const list = Array.isArray(data?.assessments) ? data.assessments : [];
           setAssessmentOptions(list);
 
-          const requestedAssessment = searchParams.get("assessment") || assessmentId;
+          const requestedAssessment = editingIssue ? (editingIssue.assessment?._id || editingIssue.assessment || "") : searchParams.get("assessment") || assessmentId;
           if (
             requestedAssessment &&
             list.some((item) => (item.id || item._id) === requestedAssessment)
@@ -198,11 +207,12 @@ export default function StudentComplaintsPage() {
         } else if (category === "attendance") {
           const data = await fetchStudentAttendanceSheet(formCourseId);
           if (!active) return;
+          const rows = Array.isArray(data?.rows) ? data.rows : [];
           setAttendanceSummary({
+            absentKeys: new Set(rows.filter(isAbsent).map((r) => `${r.date}:${Number(r.period)}`)),
             totalPresent: Number(data?.totalPresent || 0),
             totalClasses: Number(data?.totalClasses || 0),
           });
-          const rows = Array.isArray(data?.rows) ? data.rows : [];
           const options = rows
             .filter(isAbsent)
             .filter(
@@ -217,6 +227,12 @@ export default function StudentComplaintsPage() {
               return Number(b.period || 0) - Number(a.period || 0);
             });
           setAttendanceOptions(options);
+          if (editingIssue) {
+            const original = new Set(attendanceIssueRefs(editingIssue).map((ref) => getAttendanceKey(formCourseId, ref.date, ref.period)));
+            const selected = options.map((row) => getAttendanceKey(formCourseId, row.date, row.period)).filter((key) => original.has(key));
+            setAttendanceSelections(selected);
+            if (selected.length !== original.size) setFormError("Some previously selected sessions are no longer eligible. Review the remaining selections before saving.");
+          }
         }
       } catch (err) {
         if (!active) return;
@@ -235,7 +251,7 @@ export default function StudentComplaintsPage() {
     return () => {
       active = false;
     };
-  }, [formOpen, formCourseId, category, reportedAttendanceKeys]);
+  }, [formOpen, formCourseId, category, reportedAttendanceKeys, editingIssue]);
 
   const filteredComplaints = useMemo(() => {
     return complaints.filter((item) => {
@@ -248,6 +264,9 @@ export default function StudentComplaintsPage() {
   const openCreateIssue = () => {
     setSuccessMessage("");
     setFormError("");
+    setEditingIssue(null);
+    setEditConflict(false);
+    setRetainedAttachments([]);
     const singleCourse = courses.length === 1 ? courses[0] : null;
     const initialCategory = singleCourse
       ? ["marks", "attendance", "general"].find((cat) => issueCategoryAccess(singleCourse.complaintSettings, cat, accessClock).allowed) || "marks"
@@ -262,10 +281,30 @@ export default function StudentComplaintsPage() {
     setFormOpen(true);
   };
 
+  const openEditIssue = (item) => {
+    if (!["open", "in_review"].includes(item.status)) return;
+    setSuccessMessage("");
+    setFormError("");
+    setEditingIssue(item);
+    setEditConflict(false);
+    setFormCourseId(String(getComplaintCourseId(item)));
+    setCategory(item.category || "marks");
+    setAssessmentId(String(item.assessment?._id || item.assessment || ""));
+    setMessage(item.message || "");
+    setAttachments([]);
+    setRetainedAttachments(item.attachments || []);
+    setAttendanceSelections([]);
+    setFormOpen(true);
+  };
+
   const closeForm = () => {
     if (submitting) return;
     setFormOpen(false);
     setFormError("");
+    setEditingIssue(null);
+    setRetainedAttachments([]);
+    if (editConflict) loadIssues().catch(() => setLoadError("Could not refresh issues. Please reload the page."));
+    setEditConflict(false);
     const next = new URLSearchParams(searchParams);
     next.delete("course");
     next.delete("category");
@@ -289,7 +328,7 @@ export default function StudentComplaintsPage() {
   const handleFiles = (event) => {
     const files = Array.from(event.target.files || []);
     event.target.value = "";
-    if (files.length > 5 || attachments.length + files.length > 5) {
+    if (files.length > 5 || fileCount + files.length > 5) {
       return setFormError("You can attach up to 5 files.");
     }
     if (files.some((file) => !/\.(pdf|png|jpe?g|webp|gif|bmp|docx?)$/i.test(file.name))) {
@@ -310,7 +349,8 @@ export default function StudentComplaintsPage() {
     setFormError("");
     setSuccessMessage("");
 
-    if (!formCourseId) return setFormError("Please choose a course.");
+    if (submitting || contextLoading || editConflict) return;
+    if (!formCourseId || !selectedCourse) return setFormError("Please choose an available course.");
     if (!complaintsOpen) return setFormError(complaintClosedMessage);
 
     if (category === "marks" && !assessmentId) {
@@ -327,7 +367,7 @@ export default function StudentComplaintsPage() {
       return setFormError("Select at least one absent attendance record.");
     }
 
-    if (!message.trim() && (category !== "attendance" || attachments.length === 0)) {
+    if (!message.trim() && (category !== "attendance" || fileCount === 0)) {
       return setFormError(category === "attendance"
         ? "Attach at least one supporting file or write an application."
         : "Please briefly explain the issue.");
@@ -347,20 +387,34 @@ export default function StudentComplaintsPage() {
           .filter((row) => attendanceSelections.includes(getAttendanceKey(formCourseId, row.date, row.period)))
           .map((row) => ({ date: row.date, period: Number(row.period) }));
       }
-      await createStudentComplaint(payload);
-      setSuccessMessage(category === "attendance"
+      if (editingId) {
+        payload.expectedRevision = editingIssue.studentRevision || 0;
+        payload.retainedAttachmentIds = retainedAttachments.map((file) => String(file._id));
+      }
+      const saved = editingId ? await updateStudentComplaint(editingId, payload) : await createStudentComplaint(payload);
+      setSuccessMessage(editingId ? "Your issue has been updated successfully." : category === "attendance"
         ? `Your attendance application for ${attendanceSelections.length} session${attendanceSelections.length === 1 ? "" : "s"} was submitted as one issue.`
         : "Your issue has been submitted successfully.");
 
-      await loadIssues();
+      if (saved?._id) setComplaints((previous) => editingId
+        ? previous.map((item) => String(item._id || item.id) === String(editingId) ? saved : item)
+        : [saved, ...previous]);
+      else await loadIssues();
       setFormOpen(false);
+      setEditingIssue(null);
+      setRetainedAttachments([]);
       const next = new URLSearchParams(searchParams);
       next.delete("course");
       next.delete("category");
       next.delete("assessment");
       setSearchParams(next, { replace: true });
     } catch (err) {
-      setFormError(err?.response?.data?.message || err?.message || "Could not submit the issue.");
+      setFormError(err?.response?.data?.message || err?.message || "Could not save the issue.");
+      if (["ISSUE_CHANGED", "ISSUE_FINALIZED"].includes(err?.response?.data?.code)) {
+        // Keep the draft visible. The student must reopen the latest issue to retry.
+        setEditConflict(true);
+        setFormError(`${err.response.data.message} Close this form and reopen the issue to see the latest version.`);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -376,13 +430,24 @@ export default function StudentComplaintsPage() {
       <input
         type="file" multiple
         accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.bmp,.doc,.docx"
-        onChange={handleFiles} className="field-control text-xs"
+        onChange={handleFiles} disabled={submitting} className="field-control text-xs"
       />
+      {retainedAttachments.length > 0 && <div className="mt-2 space-y-1.5">
+        {retainedAttachments.map((file, index) => (
+          <div key={file._id || index} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700">
+            <div className="min-w-0"><div className="truncate text-slate-700 dark:text-slate-200">{file.name}</div><span className="text-slate-500">Previously uploaded · {(file.size / 1024 / 1024).toFixed(2)} MB</span></div>
+            <div className="flex shrink-0 items-center gap-3">
+              {file.url && <a href={file.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-violet-600 dark:text-violet-300">View</a>}
+              <button type="button" disabled={submitting} onClick={() => setRetainedAttachments((previous) => previous.filter((_, i) => i !== index))} className="font-semibold text-rose-600">Remove</button>
+            </div>
+          </div>
+        ))}
+      </div>}
       {attachments.length > 0 && <div className="mt-2 space-y-1.5">
         {attachments.map((file, index) => (
           <div key={`${file.name}-${index}`} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700">
             <span className="min-w-0 truncate text-slate-700 dark:text-slate-200">{file.name} · {(file.size / 1024 / 1024).toFixed(2)} MB</span>
-            <button type="button" onClick={() => setAttachments((previous) => previous.filter((_, i) => i !== index))}
+            <button type="button" disabled={submitting} onClick={() => setAttachments((previous) => previous.filter((_, i) => i !== index))}
               className="font-semibold text-rose-600">Remove</button>
           </div>
         ))}
@@ -485,7 +550,10 @@ export default function StudentComplaintsPage() {
           ) : (
             <div className="grid gap-4 lg:grid-cols-2">
               {filteredComplaints.map((item) => (
-                <IssueCard key={item._id || item.id} item={item} />
+                <IssueCard key={item._id || item.id} item={item} onEdit={() => openEditIssue(item)} editAccess={(() => {
+                  const course = courses.find((c) => String(getCourseId(c)) === String(getComplaintCourseId(item)));
+                  return course ? issueCategoryAccess(course.complaintSettings, item.category || "marks", accessClock) : { allowed: false, message: "Course unavailable" };
+                })()} />
               ))}
             </div>
           )}
@@ -504,9 +572,9 @@ export default function StudentComplaintsPage() {
           <div className="relative max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-[28px] border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
             <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-slate-100 bg-white/95 px-5 py-4 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 sm:px-6">
               <div>
-                <div className="text-lg font-black text-slate-950 dark:text-white">Create Issue</div>
+                <div className="text-lg font-black text-slate-950 dark:text-white">{editingId ? "Edit Issue" : "Create Issue"}</div>
                 <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  Choose the course and issue type. Relevant options will load automatically.
+                  {editingId ? "Update your application, attachments or eligible attendance sessions." : "Choose the course and issue type. Relevant options will load automatically."}
                 </div>
               </div>
               <button
@@ -521,6 +589,7 @@ export default function StudentComplaintsPage() {
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-5 p-5 sm:p-6">
+              {editConflict && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">This application is no longer current. Close this form to refresh your issues before making any further changes.</div>}
               {formError ? (
                 <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">
                   {formError}
@@ -530,6 +599,7 @@ export default function StudentComplaintsPage() {
               <Field label="Course" required>
                 <select
                   value={formCourseId}
+                  disabled={!!editingId || submitting}
                   onChange={(event) => {
                     const courseId = event.target.value;
                     const nextCourse = courses.find((course) => getCourseId(course) === courseId);
@@ -579,7 +649,7 @@ export default function StudentComplaintsPage() {
                         setAssessmentId("");
                         setAttendanceSelections([]);
                       }}
-                      disabled={!!selectedCourse && !issueCategoryAccess(selectedCourse.complaintSettings, value, accessClock).allowed}
+                      disabled={!!editingId || submitting || (!!selectedCourse && !issueCategoryAccess(selectedCourse.complaintSettings, value, accessClock).allowed)}
                       title={issueCategoryAccess(selectedCourse?.complaintSettings, value, accessClock).message}
                       className={[
                         "flex min-h-[70px] disabled:cursor-not-allowed disabled:opacity-40 flex-col items-center justify-center gap-1.5 rounded-2xl border px-2 py-3 text-xs font-bold transition",
@@ -603,7 +673,7 @@ export default function StudentComplaintsPage() {
                     <select
                       value={assessmentId}
                       onChange={(event) => setAssessmentId(event.target.value)}
-                      disabled={!formCourseId || assessmentOptions.length === 0}
+                      disabled={!!editingId || submitting || !formCourseId || assessmentOptions.length === 0}
                       className="field-control"
                     >
                       <option value="">
@@ -636,7 +706,7 @@ export default function StudentComplaintsPage() {
                       </div>
                       <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
                         {remainingAttendance > 0
-                          ? `You may select up to ${remainingAttendance} more absent class${remainingAttendance === 1 ? "" : "es"}. ${pendingAttendanceSessions} already pending · Selected ${attendanceSelections.length}/${remainingAttendance} · Projected after approval: ${(100 * (attendanceSummary.totalPresent + pendingAttendanceSessions + attendanceSelections.length) / attendanceSummary.totalClasses).toFixed(2)}%`
+                          ? `You may select up to ${remainingAttendance} absent class${remainingAttendance === 1 ? "" : "es"}. ${pendingAttendanceSessions} ${editingId ? "pending in other applications" : "already pending"} · Selected ${attendanceSelections.length}/${remainingAttendance} · Projected after approval: ${(100 * (attendanceSummary.totalPresent + pendingAttendanceSessions + attendanceSelections.length) / attendanceSummary.totalClasses).toFixed(2)}%`
                           : `You already meet the ${attendanceTarget}% requirement, or existing pending applications cover what is needed.`}
                       </p>
                     </div>
@@ -667,7 +737,7 @@ export default function StudentComplaintsPage() {
                             <input
                               type="checkbox"
                               checked={checked}
-                              disabled={!checked && attendanceSelections.length >= remainingAttendance}
+                              disabled={submitting || (!checked && attendanceSelections.length >= remainingAttendance)}
                               onChange={() => toggleAttendance(row)}
                               className="h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
                             />
@@ -690,12 +760,12 @@ export default function StudentComplaintsPage() {
 
               <Field
                 label={["general", "attendance"].includes(category) ? "Written application" : "Issue details"}
-                required={category !== "attendance" || attachments.length === 0}
+                required={category !== "attendance" || fileCount === 0}
                 hint={
                   category === "general"
                     ? "Write your application to the course teacher. Explain the request clearly."
                     : category === "attendance"
-                      ? attachments.length > 0
+                      ? fileCount > 0
                         ? "Optional — an attachment has been added. You may also write an application."
                         : "Required if no attachment is added."
                       : "Explain the marks-related issue clearly."
@@ -703,6 +773,7 @@ export default function StudentComplaintsPage() {
               >
                 <textarea
                   value={message}
+                  disabled={submitting}
                   onChange={(event) => setMessage(event.target.value)}
                   rows={4}
                   placeholder={
@@ -729,11 +800,11 @@ export default function StudentComplaintsPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting || !complaintsOpen || (category === "attendance" && remainingAttendance === 0)}
+                  disabled={submitting || editConflict || contextLoading || !complaintsOpen || !selectedCourse || (category === "attendance" && remainingAttendance === 0)}
                   className="inline-flex items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {submitting ? <SpinnerIcon /> : <SendIcon />}
-                  {submitting ? "Submitting…" : "Submit Issue"}
+                  {submitting ? (editingId ? "Saving…" : "Submitting…") : editingId ? "Save Changes" : "Submit Issue"}
                 </button>
               </div>
             </form>
@@ -744,7 +815,7 @@ export default function StudentComplaintsPage() {
   );
 }
 
-function IssueCard({ item }) {
+function IssueCard({ item, onEdit, editAccess }) {
   const category = item.category || "marks";
   const status = item.status || "open";
   const statusClass =
@@ -813,8 +884,14 @@ function IssueCard({ item }) {
         </div>
       </div>
 
-      <div className="mt-3 text-[11px] font-medium text-slate-400">
-        Submitted {formatDateTime(item.createdAt)}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="text-[11px] font-medium text-slate-400">
+          Submitted {formatDateTime(item.createdAt)}
+          {item.studentEditedAt && <div>Updated {formatDateTime(item.studentEditedAt)}</div>}
+        </div>
+        {["open", "in_review"].includes(status) && <button type="button" onClick={onEdit} disabled={!editAccess?.allowed} title={editAccess?.message || "Edit pending issue"} className="inline-flex items-center gap-2 rounded-xl border border-violet-200 bg-white px-3 py-2 text-xs font-bold text-violet-700 transition hover:bg-violet-50 disabled:opacity-50 dark:border-violet-500/30 dark:bg-slate-900 dark:text-violet-300">
+          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m16 4 4 4-11 11-5 1 1-5zM14 6l4 4"/></svg> Edit Issue
+        </button>}
       </div>
     </article>
   );
