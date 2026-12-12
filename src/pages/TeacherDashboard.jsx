@@ -27,7 +27,9 @@ export default function TeacherDashboard() {
   const [refresh, setRefresh] = useState(0);
   const [selectedScheduleItem, setSelectedScheduleItem] = useState(null);
   const [scheduleFilter, setScheduleFilter] = useState("all");
-  const [showAll, setShowAll] = useState(false);
+  const [schedulePage, setSchedulePage] = useState(0);
+  const [classPage, setClassPage] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(() => typeof window === "undefined" ? 900 : window.innerHeight);
   const time = dhakaDashboardTime(now);
   const startDate = time.date;
   const endDate = isoFromDate(addDays(time.calendarDate, 3));
@@ -73,13 +75,26 @@ export default function TeacherDashboard() {
   const schedule = useMemo(() => buildUpcomingSchedule(data.academic.value?.calendar, data.faculty.value?.events || [], startDate, endDate, { limit: Number.MAX_SAFE_INTEGER }), [data.academic.value, data.faculty.value, startDate, endDate]);
   const classes = getTodayClassSlots(data.routine.value, now);
   const filtered = schedule.filter(item => scheduleFilter === "all" || item.displayDate === startDate);
-  const shown = showAll ? filtered : filtered.slice(0, 4);
+  const eventPageSize = viewportHeight <= 690 ? 2 : viewportHeight <= 780 ? 3 : 4;
+  const classPageSize = viewportHeight <= 780 ? 2 : 3;
+  const eventPageCount = Math.max(1, Math.ceil(filtered.length / eventPageSize));
+  const activeEventPage = Math.min(schedulePage, eventPageCount - 1);
+  const shown = filtered.slice(activeEventPage * eventPageSize, (activeEventPage + 1) * eventPageSize);
+  const classPageCount = Math.max(1, Math.ceil(classes.length / classPageSize));
+  const activeClassPage = Math.min(classPage, classPageCount - 1);
+  const shownClasses = classes.slice(activeClassPage * classPageSize, (activeClassPage + 1) * classPageSize);
   const scheduleLoading = data.faculty.status === "loading" || data.academic.status === "loading";
   const scheduleError = data.faculty.status === "error" || data.academic.status === "error";
   const hasErrors = SOURCES.some(key => data[key].status === "error");
   const loading = SOURCES.some(key => data[key].status === "loading");
   const dateLabel = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Dhaka", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(now);
   const liveTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Dhaka", hour: "numeric", minute: "2-digit", hour12: true }).format(now);
+  useEffect(() => {
+    const onResize = () => setViewportHeight(window.innerHeight);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  useEffect(() => { setSchedulePage(0); setClassPage(0); }, [startDate, eventPageSize, classPageSize]);
   if (role !== "teacher") return null;
 
   return (
@@ -148,22 +163,22 @@ export default function TeacherDashboard() {
       </section>
 
       <div className="hidden md:block">
-    <div className="teacher-dash">
+    <div className="teacher-dash td-compact">
       <section className="td-hero td-panel">
         <div className="td-intro">
-          <div className="td-eyebrow"><span className="td-live-dot" /> FACULTY WORKSPACE</div>
           <p className="td-greeting">{time.greeting}, <strong>{teacherName}</strong></p>
           <h1>Teacher Dashboard</h1>
-          <p className="td-subtitle">Your classes, academic tasks and student requests, in one place.</p>
           <div className="td-date"><CalendarIcon /> {dateLabel}<span className="td-date-divider"/><ClockIcon /> {liveTime} <span className="td-muted">BST</span></div>
         </div>
         <div className="td-quick">
-          <h2>Quick actions</h2>
+          <div className="td-quick-heading"><h2>Quick actions</h2><button className="td-text-link td-refresh" type="button" disabled={loading} onClick={() => setRefresh(n => n + 1)}><RefreshIcon />{loading ? "Updating…" : "Refresh"}</button></div>
           <div className="td-quick-grid">
             <QuickAction to="/teacher/attendance" icon={<CheckIcon />} primary>Take Attendance</QuickAction>
             <QuickAction to="/teacher/attendance-sheet" icon={<SheetIcon />}>Attendance Sheet</QuickAction>
-            <QuickAction to="/teacher/counselling" icon={<MessageIcon />}>Counselling</QuickAction>
+            <QuickAction to="/teacher/notebook" icon={<BookIcon />}>Notebook</QuickAction>
             <QuickAction to="/teacher/courses" icon={<GridIcon />}>View Courses</QuickAction>
+            <QuickAction to="/teacher/counselling" icon={<MessageIcon />}>Counselling</QuickAction>
+            <QuickAction to="/teacher/exam-duties" icon={<CalendarIcon />}>Exam Duties</QuickAction>
           </div>
         </div>
       </section>
@@ -175,45 +190,23 @@ export default function TeacherDashboard() {
         <Metric label="Today's class slots" value={data.routine.status === "ready" && !data.routine.value ? "—" : numberLabel(data.routine, classes.length)} hint="From your saved routine" to="/teacher/routine" icon={<CalendarIcon />} />
       </section>
       {hasErrors && <div className="td-error" role="status"><AlertIcon /><span>Some dashboard data could not be loaded. Available sections are still usable.</span><button type="button" onClick={() => setRefresh(n => n + 1)}>Retry</button></div>}
-      <div className="td-section-heading"><div><h2>Your day</h2><p>Plan your schedule and keep important work in view.</p></div><button className="td-text-link" type="button" disabled={loading} onClick={() => setRefresh(n => n + 1)}><RefreshIcon />{loading ? "Updating…" : "Refresh"}</button></div>
       <div className="td-work-grid">
         <section className="td-panel td-section td-schedule">
           <SectionHeading icon={<CalendarIcon />} title="Upcoming schedule" subtitle="Today and the next three days" to="/academic-calendar" link="Calendar" />
-          <div className="td-filter-row"><div className="td-segment" aria-label="Schedule filter"><button type="button" aria-pressed={scheduleFilter === "all"} onClick={() => {setScheduleFilter("all"); setShowAll(false);}}>All upcoming</button><button type="button" aria-pressed={scheduleFilter === "today"} onClick={() => {setScheduleFilter("today"); setShowAll(false);}}>Today</button></div><span className="td-muted td-small">{filtered.length} {filtered.length === 1 ? "item" : "items"}{scheduleLoading ? " · updating" : ""}</span></div>
+          <div className="td-filter-row"><div className="td-segment" aria-label="Schedule filter"><button type="button" aria-pressed={scheduleFilter === "all"} onClick={() => {setScheduleFilter("all"); setSchedulePage(0);}}>All upcoming</button><button type="button" aria-pressed={scheduleFilter === "today"} onClick={() => {setScheduleFilter("today"); setSchedulePage(0);}}>Today</button></div><span className="td-muted td-small">{filtered.length} {filtered.length === 1 ? "item" : "items"}{scheduleLoading ? " · updating" : ""}</span></div>
           <div className="td-event-list" aria-busy={scheduleLoading}>
             {shown.map(item => <ScheduleItem key={`${item.source}-${item.id}`} item={item} now={time.calendarDate} onClick={() => setSelectedScheduleItem(item)} />)}
             {!shown.length && (scheduleLoading ? <Skeleton /> : <EmptyState icon={<CalendarIcon />} title={scheduleError ? "Schedule unavailable" : "Nothing scheduled"} text={scheduleError ? "Retry to retrieve missing calendar items." : "No calendar items in this view."} />)}
           </div>
           {scheduleError && shown.length > 0 && <p className="td-small td-muted">Showing available calendar items. Some sources are unavailable.</p>}
-          {filtered.length > 4 && <button type="button" className="td-text-link td-more" onClick={() => setShowAll(v => !v)}>{showAll ? "Show fewer" : `Show all ${filtered.length} items`} <ArrowIcon /></button>}
+          <DashboardPager page={activeEventPage} count={eventPageCount} total={filtered.length} size={eventPageSize} label="events" onChange={setSchedulePage} />
         </section>
         <section className="td-panel td-section td-routine">
           <SectionHeading icon={<ClockIcon />} title="Today's classes" subtitle="Scheduled routine · Bangladesh time" to="/teacher/routine" link="Routine" />
           <div className="td-routine-list" aria-busy={data.routine.status === "loading"}>
-            {data.routine.status === "loading" ? <Skeleton /> : data.routine.status === "error" ? <EmptyState icon={<AlertIcon />} title="Routine unavailable" text="Retry to load your saved timetable." /> : !data.routine.value ? <EmptyState icon={<CalendarIcon />} title="No saved routine" text="Set up your timetable to see today's classes." /> : !classes.length ? <EmptyState icon={<CheckIcon />} title="No classes scheduled" text="There are no class slots in today's saved routine." /> : classes.map(slot => <div className={`td-class-row ${slot.status === "In progress" ? "td-class-live" : ""}`} key={slot.id}><div className="td-class-marker"/><div className="td-class-content"><div className="td-class-time">{slot.time}</div><strong>{slot.courseCode || "Class"}{slot.courseTitle ? ` · ${slot.courseTitle}` : ""}</strong><p>{[slot.room && `Room ${slot.room}`, slot.intake && `Intake ${slot.intake}`, slot.section && `Sec ${slot.section}`].filter(Boolean).join(" · ") || "Scheduled class"}</p></div><span className="td-slot-status" data-status={slot.status}>{slot.status}</span></div>)}
+            {data.routine.status === "loading" ? <Skeleton /> : data.routine.status === "error" ? <EmptyState icon={<AlertIcon />} title="Routine unavailable" text="Retry to load your saved timetable." /> : !data.routine.value ? <EmptyState icon={<CalendarIcon />} title="No saved routine" text="Set up your timetable to see today's classes." /> : !classes.length ? <EmptyState icon={<CheckIcon />} title="No classes scheduled" text="" /> : shownClasses.map(slot => <div className={`td-class-row ${slot.status === "In progress" ? "td-class-live" : ""}`} key={slot.id}><div className="td-class-marker"/><div className="td-class-content"><div className="td-class-time">{slot.time}</div><strong>{slot.courseCode || "Class"}{slot.courseTitle ? ` · ${slot.courseTitle}` : ""}</strong><p>{[slot.room && `Room ${slot.room}`, slot.intake && `Intake ${slot.intake}`, slot.section && `Sec ${slot.section}`].filter(Boolean).join(" · ") || "Scheduled class"}</p></div><span className="td-slot-status" data-status={slot.status}>{slot.status}</span></div>)}
           </div>
-          <Link className="td-routine-action" to="/teacher/attendance"><CheckIcon /> Open Attendance <ArrowIcon /></Link>
-        </section>
-      </div>
-      <div className="td-bottom-grid">
-        <section className="td-panel td-section">
-          <SectionHeading icon={<GridIcon />} title="Workspace" subtitle="Jump straight into your everyday tools" />
-          <div className="td-module-grid">
-            <Module to="/teacher/courses" icon={<BookIcon />} title="Courses" detail="Marks, students & course files" />
-            <Module to="/teacher/attendance" icon={<CheckIcon />} title="Attendance" detail="Create & manage records" />
-            <Module to="/teacher/issues" icon={<AlertIcon />} title="Issues" detail="Review student applications" />
-            <Module to="/teacher/counselling" icon={<MessageIcon />} title="Counselling" detail="Manage appointments" />
-            <Module to="/teacher/notebook" icon={<SheetIcon />} title="Notebook" detail="Academic notes & tools" />
-            <Module to="/teacher/exam-duties" icon={<CalendarIcon />} title="Exam duties" detail="Duties & calculations" />
-          </div>
-        </section>
-        <section className="td-panel td-section">
-          <SectionHeading icon={<AlertIcon />} title="Needs attention" subtitle="Student requests requiring your review" />
-          <div className="td-attention-list">
-            <Attention to="/teacher/issues" icon={<AlertIcon />} title="Attendance & marks issues" value={numberLabel(data.issues, issues.length)} detail={available(data.issues) ? issues.length ? "Open or in-review applications" : "No pending issues" : "Status not yet available"} active={issues.length > 0} />
-            <Attention to="/teacher/counselling" icon={<MessageIcon />} title="Counselling requests" value={numberLabel(data.counselling, bookings.length)} detail={available(data.counselling) ? bookings.length ? `${bookings[0]?.student?.name || "A student"} requested an appointment` : "No pending appointments" : "Status not yet available"} active={bookings.length > 0} />
-          </div>
-          <p className="td-attention-footer"><span className="td-live-dot" /> {loading ? "Updating requests…" : !available(data.issues) || !available(data.counselling) ? "Some request data unavailable" : issues.length + bookings.length === 0 ? "You're all caught up" : `${issues.length + bookings.length} requests to review`}</p>
+          <DashboardPager page={activeClassPage} count={classPageCount} total={classes.length} size={classPageSize} label="classes" onChange={setClassPage} />
         </section>
       </div>
     </div>
@@ -377,8 +370,17 @@ function SectionHeading({ icon, title, subtitle, to, link }) { return <div class
 function ScheduleItem({ item, now, onClick }) { return <button className="td-event" type="button" onClick={onClick}><span className="td-event-dot" data-type={item.type}/><span className="td-event-content"><span className="td-event-title">{item.title}</span><span className="td-event-meta"><span>{getScheduleTimingLabel(item, now)}</span><span>·</span><span>{item.startTime ? formatClock(item.startTime) : "All day"}</span>{item.startDate !== item.endDate && <span>· Until {formatFriendlyDate(item.endDate)}</span>}</span></span>{item.visibility === "university" && item.source === "faculty" && <span className="td-event-badge">All teachers</span>}<span className="td-event-arrow"><ArrowIcon /></span></button>; }
 function EmptyState({ icon, title, text }) { return <div className="td-empty"><span className="td-icon">{icon}</span><strong>{title}</strong><p>{text}</p></div>; }
 function Skeleton() { return <div role="status" aria-label="Loading" className="td-skeleton"><span/><span/><span/></div>; }
-function Module({ to, icon, title, detail }) { return <Link className="td-module" to={to}><span className="td-icon">{icon}</span><span><strong>{title}</strong><small>{detail}</small></span><ArrowIcon /></Link>; }
-function Attention({ to, icon, title, value, detail, active }) { return <Link className={`td-attention ${active ? "td-attention-active" : ""}`} to={to}><span className="td-icon">{icon}</span><span className="td-attention-copy"><strong>{title}</strong><small>{detail}</small></span><span className="td-attention-number">{value}</span><ArrowIcon /></Link>; }
+function DashboardPager({ page, count, total, size, label, onChange }) {
+  if (!total) return null;
+  return <div className="td-pager">
+    <span aria-live="polite">{page * size + 1}–{Math.min(total, (page + 1) * size)} of {total} {label}</span>
+    {count > 1 && <div className="td-pager-controls">
+      <button type="button" className="td-text-link" aria-label={`Previous ${label}`} disabled={page === 0} onClick={() => onChange(page - 1)}><span className="td-prev-arrow"><ArrowIcon /></span></button>
+      <span className="td-page-number">{page + 1} / {count}</span>
+      <button type="button" className="td-text-link" aria-label={`Next ${label}`} disabled={page >= count - 1} onClick={() => onChange(page + 1)}><ArrowIcon /></button>
+    </div>}
+  </div>;
+}
 function RefreshIcon() { return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4"><path d="M20 11a8 8 0 1 0-2.5 6M20 4v7h-7" strokeLinecap="round" strokeLinejoin="round"/></svg>; }
 
 function DashboardCalendarDetailModal({ item, onClose }) {
