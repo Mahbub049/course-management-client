@@ -1,22 +1,23 @@
+import { LoadingPanel, Button } from "../components/ui/course-ui";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { getAuthItem } from "../utils/authStorage";
 
 import TeacherCourseLayout from "./teacherCourse/TeacherCourseLayout";
 import TabStudents from "./teacherCourse/TabStudents";
 import TabAssessments from "./teacherCourse/TabAssessments";
-import TabMarks from "./teacherCourse/TabMarks";
 import TabSettings from "./teacherCourse/TabSettings";
 import TabMaterials from "./teacherCourse/TabMaterials";
 import TabProjects from "./teacherCourse/TabProjects";
 import TeacherLabSubmissions from "./teacherCourse/TeacherLabSubmissions";
-import TabObe from "./teacherCourse/TabObe";
 import TabSelfStudyBill from "./teacherCourse/TabSelfStudyBill";
 import TabCourseFile from "./teacherCourse/TabCourseFile";
 import TabForms from "./teacherCourse/TabForms";
 
 import { fetchCourseById } from "../services/courseService";
 
+const TabMarks = lazy(() => import("./teacherCourse/TabMarks"));
+const TabObe = lazy(() => import("./teacherCourse/TabObe"));
 const DEFAULT_TAB = "marks";
 
 const BASE_TABS = [
@@ -124,11 +125,11 @@ export default function TeacherCoursePage() {
   };
 
   if (loading) {
-    return <div className="p-6 text-sm text-slate-500">Loading...</div>;
+    return <div className="mp-course-loading space-y-4 p-4 sm:p-6"><LoadingPanel label="Loading course details…" rows={2} /><LoadingPanel label="Preparing course workspace…" rows={5} /></div>;
   }
 
   if (!course) {
-    return <div className="p-6 text-sm text-rose-500">Course not found.</div>;
+    return <div className="mp-course-loading mp-card m-4"><p className="mb-4 text-sm text-rose-600 dark:text-rose-300">Course not found.</p><Button variant="secondary" onClick={() => navigate("/teacher/courses")}>Back to courses</Button></div>;
   }
 
   return (
@@ -148,13 +149,13 @@ export default function TeacherCoursePage() {
       )}
 
       {activeTab === "marks" && (
-        <TabMarks courseId={courseId} course={course} />
+        <Suspense fallback={<LoadingPanel label="Loading marksheet…" rows={6} />}><TabMarks courseId={courseId} course={course} /></Suspense>
       )}
 
       {activeTab === "materials" && <TabMaterials courseId={courseId} />}
 
       {activeTab === "obe" && isObeEligible(course) && (
-        <TabObe courseId={courseId} course={course} onCourseUpdated={setCourse} />
+        <Suspense fallback={<LoadingPanel label="Loading OBE workspace…" rows={4} />}><TabObe courseId={courseId} course={course} onCourseUpdated={setCourse} /></Suspense>
       )}
 
       {activeTab === "submissions" && (

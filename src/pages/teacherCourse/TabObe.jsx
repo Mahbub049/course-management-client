@@ -1,3 +1,6 @@
+import { motion, MotionConfig } from "motion/react";
+import { Button, Card, SectionHeading, WorkflowNav, PageReveal, LoadingPanel, AnimatedNumber, AnimatedBar, buttonVariants } from "../../components/ui/course-ui";
+import { spring } from "../../design/course-motion";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Swal from "sweetalert2";
@@ -431,8 +434,13 @@ export default function TabObe({ courseId, course, onCourseUpdated }) {
   const obeInputRefs = useRef([]);
   const obeMarksImportInputRef = useRef(null);
 
-  const [outputData, setOutputData] = useState(null);
+  const [outputSnapshot, setOutputSnapshot] = useState(null);
+  const outputData = outputSnapshot?.courseId === courseId ? outputSnapshot.data : null;
   const [outputLoading, setOutputLoading] = useState(false);
+  const [outputError, setOutputError] = useState("");
+  const outputRequestRef = useRef(0);
+  const currentOutputCourseRef = useRef(courseId);
+  currentOutputCourseRef.current = courseId;
 
   const [reusePanelOpen, setReusePanelOpen] = useState(false);
   const [reuseCourses, setReuseCourses] = useState([]);
@@ -507,7 +515,12 @@ export default function TabObe({ courseId, course, onCourseUpdated }) {
       loadOutput();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeSubtab]);
+  }, [activeSubtab, courseId]);
+
+  useEffect(() => () => {
+    // Invalidate late output requests when changing course or unmounting.
+    outputRequestRef.current += 1;
+  }, [courseId]);
 
   useEffect(() => {
     setReuseSourceCourseId((previous) =>
@@ -612,16 +625,37 @@ export default function TabObe({ courseId, course, onCourseUpdated }) {
     }
   };
 
+  const invalidateOutput = () => {
+    if (currentOutputCourseRef.current !== courseId) return;
+    outputRequestRef.current += 1;
+    setOutputSnapshot(null);
+    setOutputError("");
+    setOutputLoading(false);
+  };
+
   const loadOutput = async () => {
+    // After saving or switching tabs, only the newest request may update
+    // the output. An old response must never replace a newer result.
+    if (currentOutputCourseRef.current !== courseId) return;
+    const requestId = ++outputRequestRef.current;
+    const isCurrent = () =>
+      requestId === outputRequestRef.current && currentOutputCourseRef.current === courseId;
     try {
       setOutputLoading(true);
+      setOutputError("");
       const data = await getObeOutput(courseId);
-      setOutputData(data);
+      if (isCurrent()) {
+        setOutputSnapshot({ courseId, data, loadedAt: new Date() });
+      }
     } catch (error) {
-      console.error(error);
-      toast("error", error?.response?.data?.message || "Failed to load OBE output.");
+      if (isCurrent()) {
+        console.error(error);
+        const message = error?.response?.data?.message || "Failed to load OBE output.";
+        setOutputError(message);
+        toast("error", message);
+      }
     } finally {
-      setOutputLoading(false);
+      if (isCurrent()) setOutputLoading(false);
     }
   };
 
@@ -748,7 +782,7 @@ export default function TabObe({ courseId, course, onCourseUpdated }) {
       }
 
       await Promise.all([loadSetup(), loadBlueprints(), loadMarks()]);
-      setOutputData(null);
+      invalidateOutput();
       setEditingBlueprintId(null);
       setBlueprintForm(createEmptyBlueprintForm(isLabCourse));
       setReusePanelOpen(false);
@@ -2647,7 +2681,7 @@ const saveSetup = async () => {
       }
 
       await Promise.all([loadSetup(), loadBlueprints(), loadMarks()]);
-      setOutputData(null);
+      invalidateOutput();
       setEditingBlueprintId(null);
       setBlueprintForm(createEmptyBlueprintForm(isLabCourse));
 
@@ -2849,7 +2883,7 @@ const saveSetup = async () => {
       }
 
       await Promise.all([loadSetup(), loadBlueprints(), loadMarks()]);
-      setOutputData(null);
+      invalidateOutput();
       if (activeSubtab === "output") await loadOutput();
 
       Swal.fire(
@@ -4090,7 +4124,7 @@ const saveSetup = async () => {
       setMarkBlueprints(latestState.blueprints);
       applyMarkDraft(nextDraft);
       setHasPersistedSetup(true);
-      setOutputData(null);
+      invalidateOutput();
       await Promise.all([loadSetup(), loadBlueprints(), loadMarks()]);
       if (activeSubtab === "output") await loadOutput();
 
@@ -4145,44 +4179,23 @@ const saveSetup = async () => {
     });
   }, [blueprints, isLabCourse]);
 
+  const subtabItems = [
+    ["setup", "Setup", "setup"],
+    ["blueprint", "Assessment Blueprint", "blueprint"],
+    ...(isLabCourse ? [["clp", "CLP Mapping", "marks"]] : []),
+    ["marks", "OBE Mark Entry", "marks"],
+    ["output", "Output & Excel", "chart"],
+  ].map(([id, label, icon]) => ({ id, label, icon: <ObeIcon name={icon} /> }));
+
   return (
-    <div className="space-y-6">
-      <div className="rounded-3xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-          <div className="inline-flex w-fit items-center gap-2 rounded-2xl bg-indigo-50 px-3 py-2 text-xs font-black uppercase tracking-[0.13em] text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">
-            <ObeIcon name="chart" className="h-4 w-4" />
-            OBE / CO-PO
-          </div>
+    <MotionConfig reducedMotion="user">
+    <div className="mp-obe space-y-4">
+      <Card className="mp-workflow">
+        <h2 className="shrink-0 text-base font-bold tracking-tight">OBE CO-PO</h2>
+        <WorkflowNav items={subtabItems} label="OBE workflow" active={activeSubtab} onChange={setActiveSubtab} compact />
+      </Card>
 
-          <div className="flex flex-wrap gap-2">
-            {[
-              ["setup", "Setup", "setup"],
-              ["blueprint", "Assessment Blueprint", "blueprint"],
-              ...(isLabCourse ? [["clp", "CLP Mapping", "marks"]] : []),
-              ["marks", "OBE Mark Entry", "marks"],
-              ["output", "Output & Excel", "chart"],
-            ].map(([id, label, icon]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setActiveSubtab(id)}
-                className={[
-                  "rounded-2xl border px-4 py-2.5 text-sm font-semibold transition",
-                  activeSubtab === id
-                    ? "border-indigo-600 bg-indigo-600 text-white shadow-sm shadow-indigo-500/20"
-                    : "border-slate-200 bg-slate-50/70 text-slate-700 hover:border-indigo-200 hover:bg-indigo-50/60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-indigo-500/30 dark:hover:bg-indigo-500/10",
-                ].join(" ")}
-              >
-                <span className="inline-flex items-center gap-2">
-                  <ObeIcon name={icon} className="h-4 w-4" />
-                  {label}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
+      <PageReveal pageKey={activeSubtab} className="space-y-4">
       {["setup", "blueprint"].includes(activeSubtab) && (
       <div className="rounded-3xl border border-indigo-200 bg-indigo-50/70 p-5 shadow-sm dark:border-indigo-500/20 dark:bg-indigo-500/5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -4373,8 +4386,8 @@ const saveSetup = async () => {
       </div>
 
       )}
-      {activeSubtab === "setup" && (
-        <div className="space-y-6">
+      {activeSubtab === "setup" && (setupLoading ? <LoadingPanel label="Loading OBE setup…" rows={5} /> : (
+        <div className="space-y-4">
           <SectionCard
             title="Threshold and Attainment Rules"
             subtitle="Set the achievement threshold used throughout CO and PO attainment."
@@ -4493,6 +4506,7 @@ const saveSetup = async () => {
             )}
           </SectionCard>
 
+          <div className="mp-outcome-columns">
           <OutcomeBlock
             title="Course Outcomes (CO)"
             rows={setup.courseOutcomes}
@@ -4512,6 +4526,7 @@ const saveSetup = async () => {
               updateArrayRow("poStatements", index, key, value)
             }
           />
+          </div>
           {/*          <OutcomeBlock
             title="Program Specific Outcomes (PSO)"
             rows={setup.psoStatements}
@@ -4524,7 +4539,7 @@ const saveSetup = async () => {
 
           <SectionCard
             title="CO to PO Mapping"
-            subtitle="A Course Outcome can contribute to one or several Program Outcomes. Select every PO that applies."
+            subtitle="Select every Program Outcome that each Course Outcome contributes to. These mappings are used for attainment and Excel reports."
           >
             <div className="space-y-3">
               {!coOptions.length ? (
@@ -4539,108 +4554,27 @@ const saveSetup = async () => {
                 coOptions.map((co, index) => {
                   const selectedCodes = getMappedPoCodes(co.code);
                   return (
-                    <div
-                      key={`co-po-group-${co.code}-${index}`}
-                      className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-950/40"
-                    >
-                      <div className="grid gap-4 lg:grid-cols-[minmax(180px,0.7fr)_minmax(0,1.3fr)] lg:items-start">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="inline-flex h-9 min-w-14 items-center justify-center rounded-xl bg-indigo-50 px-3 text-sm font-black text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">
-                              {co.code}
-                            </span>
-                            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                              {selectedCodes.length
-                                ? `${selectedCodes.length} PO${selectedCodes.length > 1 ? "s" : ""} selected`
-                                : "No PO selected"}
-                            </span>
-                          </div>
-                          {co.statement ? (
-                            <p className="mt-2 line-clamp-2 text-xs leading-5 text-slate-500 dark:text-slate-400">
-                              {co.statement}
-                            </p>
-                          ) : null}
+                    <div key={`co-po-group-${co.code}-${index}`} className="mp-map-row">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-md bg-indigo-50 px-2.5 py-1.5 text-sm font-bold text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-200">{co.code}</span>
+                          <span className="text-xs font-medium text-slate-600 dark:text-slate-300">{selectedCodes.length} selected</span>
                         </div>
-
-                        <div>
-                          <details className="group relative">
-                            <summary className={`${inputClass} flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 select-none`}>
-                              <span className={selectedCodes.length ? "font-semibold text-slate-800 dark:text-slate-100" : "text-slate-500 dark:text-slate-400"}>
-                                {selectedCodes.length
-                                  ? selectedCodes.join(", ")
-                                  : "Select one or more Program Outcomes"}
-                              </span>
-                              <ObeIcon name="chevronDown" className="h-4 w-4 shrink-0 transition group-open:rotate-180" />
-                            </summary>
-                            <div className="absolute z-30 mt-2 w-full min-w-[280px] rounded-2xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-                              <div className="max-h-64 overflow-auto p-1">
-                                {targetCodeOptions().map((target) => {
-                                  const checked = selectedCodes.includes(String(target.code || "").toUpperCase());
-                                  return (
-                                    <label
-                                      key={`${co.code}-${target.code}`}
-                                      className="flex cursor-pointer items-start gap-3 rounded-xl px-3 py-2.5 transition hover:bg-slate-50 dark:hover:bg-slate-800"
-                                    >
-                                      <input
-                                        type="checkbox"
-                                        checked={checked}
-                                        onChange={() => toggleCoPoMapping(co.code, target.code)}
-                                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-900"
-                                      />
-                                      <span className="min-w-0">
-                                        <span className="block text-sm font-bold text-slate-800 dark:text-slate-100">
-                                          {target.code}
-                                        </span>
-                                        {target.statement ? (
-                                          <span className="mt-0.5 block line-clamp-2 text-xs leading-4 text-slate-500 dark:text-slate-400">
-                                            {target.statement}
-                                          </span>
-                                        ) : null}
-                                      </span>
-                                    </label>
-                                  );
-                                })}
-                              </div>
-                              {selectedCodes.length ? (
-                                <div className="border-t border-slate-200 p-2 dark:border-slate-700">
-                                  <button
-                                    type="button"
-                                    onClick={() => clearCoPoMappings(co.code)}
-                                    className="w-full rounded-xl px-3 py-2 text-xs font-bold text-rose-600 transition hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-500/10"
-                                  >
-                                    Clear selections for {co.code}
-                                  </button>
-                                </div>
-                              ) : null}
-                            </div>
-                          </details>
-
-                          {selectedCodes.length ? (
-                            <div className="mt-2 flex flex-wrap gap-1.5">
-                              {selectedCodes.map((poCode) => (
-                                <button
-                                  type="button"
-                                  key={`${co.code}-${poCode}-chip`}
-                                  onClick={() => toggleCoPoMapping(co.code, poCode)}
-                                  className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-indigo-500/20 dark:bg-indigo-500/10 dark:text-indigo-300 dark:hover:border-rose-500/20 dark:hover:bg-rose-500/10 dark:hover:text-rose-300"
-                                  title={`Remove ${co.code} → ${poCode}`}
-                                >
-                                  {poCode}
-                                  <span aria-hidden="true">×</span>
-                                </button>
-                              ))}
-                            </div>
-                          ) : null}
-                        </div>
+                        {co.statement && <p className="mt-2 text-xs leading-5 text-slate-600 dark:text-slate-300">{co.statement}</p>}
+                      </div>
+                      <div className="flex flex-wrap gap-2" role="group" aria-label={`Program outcomes mapped to ${co.code}`}>
+                        {targetCodeOptions().map((target) => {
+                          const selected = selectedCodes.includes(String(target.code || "").toUpperCase());
+                          return <button key={target.code} type="button" className="mp-chip" aria-pressed={selected} title={target.statement || target.code} aria-label={`${target.code}${target.statement ? ": " + target.statement : ""}`} onClick={() => toggleCoPoMapping(co.code, target.code)}>
+                            <span aria-hidden="true">{selected ? "✓" : "+"}</span>{target.code}
+                          </button>;
+                        })}
                       </div>
                     </div>
                   );
                 })
               )}
 
-              <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs leading-5 text-slate-500 dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-400">
-                Example: CO2 can be mapped to both PO1 and PO2. The same relationships are used automatically in OBE Output, PO attainment, Course Report, and Excel export.
-              </div>
             </div>
           </SectionCard>
 
@@ -4656,10 +4590,10 @@ const saveSetup = async () => {
             </button>
           </div>
         </div>
-      )}
+      ))}
 
       {activeSubtab === "blueprint" && (
-        <div className="space-y-6">
+        <div id="obe-blueprint-editor" className="space-y-4 scroll-mt-6">
           <SectionCard
             title={isLabCourse ? "Lab Mid and Lab Final Blueprint" : "Assessment Blueprint"}
             subtitle={
@@ -4813,7 +4747,7 @@ const saveSetup = async () => {
                     Blueprint Items
                   </h4>
                   <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                    Drag the handle beside an item to change the question order.
+                    Drag items or use the up and down controls to change question order.
                   </p>
                 </div>
                 <button
@@ -4840,7 +4774,7 @@ const saveSetup = async () => {
                       draggedBlueprintItemIndex === index ? "opacity-60" : "",
                     ].join(" ")}
                   >
-                    <div className="hidden h-11 items-center gap-1.5 rounded-xl bg-violet-100 px-2 text-sm font-black text-violet-700 dark:bg-violet-500/10 dark:text-violet-300 lg:flex">
+                    <div className="flex items-center gap-1 rounded-lg px-1 text-sm font-semibold text-violet-700 dark:text-violet-300">
                       <button
                         type="button"
                         draggable
@@ -4852,7 +4786,11 @@ const saveSetup = async () => {
                       >
                         <ObeIcon name="drag" className="h-4 w-4" />
                       </button>
-                      <span>{index + 1}</span>
+                      <div className="flex flex-col gap-0.5">
+                        <button type="button" onClick={() => reorderBlueprintItems(index, index - 1)} disabled={index === 0} aria-label={`Move item ${index + 1} up`} className="mp-reorder">↑</button>
+                        <button type="button" onClick={() => reorderBlueprintItems(index, index + 1)} disabled={index === blueprintForm.items.length - 1} aria-label={`Move item ${index + 1} down`} className="mp-reorder">↓</button>
+                      </div>
+                      <span className="sr-only">Item {index + 1}</span>
                     </div>
 
                     <FormField label="Key">
@@ -4950,33 +4888,19 @@ const saveSetup = async () => {
             subtitle="These blueprints are used in OBE Mark Entry and OBE Output."
           >
             {blueprintsLoading ? (
-              <div className="text-sm text-slate-500">Loading blueprints...</div>
+              <LoadingPanel label="Loading assessment blueprints…" rows={4} />
             ) : !blueprints.length ? (
               <div className="text-sm text-slate-500">
                 No blueprints created yet.
               </div>
             ) : (
-              <div className="space-y-6">
-                {groupedBlueprints.map(([type, group]) => (
-                  <div key={type} className="space-y-3">
-                    <div className="flex items-center gap-2">
-                      <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">
-                        <ObeIcon name="blueprint" className="h-4 w-4" />
-                      </span>
-                      <h3 className="text-base font-black text-slate-800 dark:text-slate-100">
-                        {group.label}
-                      </h3>
-                      <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                        {group.items.length} saved
-                      </span>
-                    </div>
-
-                    {group.items.map((blueprint) => (
-                      <div
+              <div className="mp-blueprint-grid">
+                {groupedBlueprints.flatMap(([, group]) => group.items).map((blueprint) => (
+                      <motion.div layout="position" transition={spring}
                         key={blueprint._id}
-                        className="rounded-3xl border border-slate-200 bg-gradient-to-br from-white to-slate-50/80 p-4 shadow-sm transition hover:border-indigo-200 hover:shadow-md dark:border-slate-700 dark:from-slate-900 dark:to-slate-950/60 dark:hover:border-indigo-500/30"
+                        className="mp-saved-card"
                       >
-                        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
                           <div>
                             <div className="flex flex-wrap items-center gap-2">
                               <h4 className="text-base font-black text-slate-900 dark:text-slate-100">
@@ -4994,7 +4918,10 @@ const saveSetup = async () => {
                           <div className="flex gap-2">
                             <button
                               type="button"
-                              onClick={() => startEditBlueprint(blueprint)}
+                              onClick={() => {
+                                startEditBlueprint(blueprint);
+                                requestAnimationFrame(() => document.getElementById("obe-blueprint-editor")?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }));
+                              }}
                               className={secondaryButtonClass}
                             >
                               Edit
@@ -5034,9 +4961,7 @@ const saveSetup = async () => {
                             </tbody>
                           </table>
                         </div>
-                      </div>
-                    ))}
-                  </div>
+                      </motion.div>
                 ))}
               </div>
             )}
@@ -5049,7 +4974,7 @@ const saveSetup = async () => {
       )}
 
       {activeSubtab === "marks" && (
-        <div className="space-y-6">
+        <div className="space-y-4">
           <SectionCard
             title="Mark Entry Grid"
             subtitle="Use Tab, Enter, or arrow keys to move between cells. Only whole/.5 marks are accepted. Mid/Final accept A for Absent; entering A in one question fills the whole assessment, and A can be used in only one of Mid or Final."
@@ -5066,7 +4991,7 @@ const saveSetup = async () => {
                   type="button"
                   onClick={() => obeMarksImportInputRef.current?.click()}
                   disabled={markSaving || markLoading || !markStudents.length}
-                  className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-indigo-500/40 dark:hover:bg-indigo-500/10 dark:hover:text-indigo-300"
+                  className={secondaryButtonClass}
                 >
                   <ObeIcon name="upload" className="h-4 w-4" />
                   Smart Import Excel
@@ -5075,7 +5000,7 @@ const saveSetup = async () => {
                   type="button"
                   onClick={handleFetchFromMarksSheet}
                   disabled={markSaving || markLoading || !markBlueprints.length}
-                  className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-indigo-500/40 dark:hover:bg-indigo-500/10 dark:hover:text-indigo-300"
+                  className={secondaryButtonClass}
                 >
                   <ObeIcon name="download" className="h-4 w-4" />
                   Fetch Marks
@@ -5097,7 +5022,7 @@ const saveSetup = async () => {
             }
           >
             {markLoading ? (
-              <div className="text-sm text-slate-500">Loading mark entry data...</div>
+              <LoadingPanel label="Loading marks and student roster…" rows={6} />
             ) : !markStudents.length ? (
               <div className="text-sm text-slate-500">
                 No students found in this course.
@@ -5109,7 +5034,7 @@ const saveSetup = async () => {
             ) : (
               <>
                 <div className="mb-4">
-                  <div className="rounded-3xl border border-slate-200 bg-gradient-to-r from-white via-slate-50/80 to-indigo-50/60 p-4 shadow-sm dark:border-slate-700 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/35 dark:shadow-[0_12px_32px_rgba(0,0,0,0.22)]">
+                  <div className="mp-mark-toolbar">
                     <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                       <label className="block">
                         <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
@@ -5148,12 +5073,13 @@ const saveSetup = async () => {
                           type="text"
                           value={obeStudentSearch}
                           onChange={(e) => setObeStudentSearch(e.target.value)}
+                          aria-label="Search students by roll, name or email"
                           placeholder="Search by roll, name, or email"
                           className="h-11 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm outline-none transition hover:border-slate-300 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100 dark:hover:border-slate-500 dark:focus:border-indigo-400 dark:focus:ring-indigo-500/25"
                         />
 
                         <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                          Showing {visibleMarkStudents.length} of {sortedMarkStudents.length} students
+                          Showing <AnimatedNumber value={visibleMarkStudents.length} /> of {sortedMarkStudents.length} students
                         </div>
                       </div>
                     </div>
@@ -5169,7 +5095,7 @@ const saveSetup = async () => {
                 )}
 
                 {(!!markBlueprints.length || (isLabCourse && !!labClpData)) && (
-                <div className="overflow-hidden rounded-3xl border border-slate-300 bg-white shadow-[0_10px_30px_rgba(15,23,42,0.08)] dark:border-slate-700 dark:bg-slate-950 dark:shadow-[0_12px_34px_rgba(0,0,0,0.32)]">
+                <div className="mp-marks-grid">
                   <div className="max-h-[68vh] overflow-auto">
                     <table className="w-full min-w-[980px] border-separate border-spacing-0 text-xs sm:text-sm">
                       <thead className="sticky top-0 z-30">
@@ -5218,7 +5144,7 @@ const saveSetup = async () => {
                               </div>
                             </th>
                           )}
-                          <th rowSpan={2} className="border-b border-r border-emerald-200 bg-emerald-50 px-3 py-3 text-center text-[11px] font-black uppercase tracking-wide text-emerald-800 dark:border-emerald-500/20 dark:bg-emerald-950 dark:text-emerald-200">Grand Total / Status</th>
+                          <th rowSpan={2} className="mp-grid-total border-b border-r border-emerald-200 bg-emerald-50 px-3 py-3 text-center text-[11px] font-black uppercase tracking-wide text-emerald-800 dark:border-emerald-500/20 dark:bg-emerald-950 dark:text-emerald-200">Grand Total / Status</th>
                         </tr>
 
                         <tr>
@@ -5353,6 +5279,7 @@ const saveSetup = async () => {
                               const cells = (blueprint.items || []).map((item) => (
                                 <td key={`${student.studentId}-${blueprint._id}-${item.key}`} className={`border-b border-r border-slate-200 px-1.5 py-2 text-center dark:border-slate-800 sm:px-2 ${getObeBlueprintTheme(blueprint.assessmentType).cell}`}>
                                   <input type="text" inputMode="decimal" autoComplete="off"
+                                    aria-label={`${student.roll || student.name || "Student"}: ${blueprint.assessmentName}, ${item.label}`}
                                     value={getDraftValue(student.studentId, blueprint._id, item.key)}
                                     onChange={(e) => handleDraftChange(student.studentId, blueprint._id, item.key, e.target.value, item.marks)}
                                     onBlur={() => handleDraftBlur(student.studentId, blueprint._id, item.key, item.marks)}
@@ -5418,7 +5345,7 @@ const saveSetup = async () => {
                                 </td>
                               );
                             })()}
-                            <td className={`border-b border-r px-3 py-2 text-center font-black tabular-nums ${
+                            <td className={`mp-grid-total border-b border-r px-3 py-2 text-center font-black tabular-nums ${
                               hasIncompleteExamStatus(student.studentId)
                                 ? "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/20 dark:bg-amber-950 dark:text-amber-200"
                                 : "border-emerald-100 bg-emerald-50 text-emerald-800 dark:border-emerald-500/15 dark:bg-emerald-950 dark:text-emerald-200"
@@ -5437,8 +5364,22 @@ const saveSetup = async () => {
       )}
 
       {activeSubtab === "output" && (
-        <div className="space-y-6">
-          <div className="flex flex-wrap justify-end gap-2">
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 text-xs text-slate-600 dark:text-slate-300" aria-live="polite">
+              <div className="font-semibold">Saved OBE marks</div>
+              {outputData && <div className="mt-0.5">{outputError ? "Last successful refresh: " : "Last refreshed: "}{outputSnapshot.loadedAt.toLocaleString()}</div>}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={loadOutput}
+              disabled={outputLoading || markSaving}
+              className={`${secondaryButtonClass} inline-flex items-center gap-2 disabled:opacity-50`}
+            >
+              <ObeIcon name="refresh" className={`h-4 w-4 ${outputLoading ? "motion-safe:animate-spin" : ""}`} />
+              {outputLoading ? "Refreshing…" : "Refresh results"}
+            </button>
             <button
               type="button"
               onClick={handleDownloadExcel}
@@ -5457,15 +5398,18 @@ const saveSetup = async () => {
                 onChange={handleImportExcel}
               />
             </label>
+            </div>
           </div>
 
-          {outputLoading && (
-            <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 px-4 py-3 text-sm font-semibold text-indigo-700 dark:border-indigo-500/20 dark:bg-indigo-500/10 dark:text-indigo-300">
-              Refreshing CO, PO, grade, and student achievement data...
+          {outputLoading && <LoadingPanel label={outputData ? "Refreshing attainment data…" : "Loading attainment and grade results…"} rows={outputData ? 1 : 5} />}
+
+          {outputError && (
+            <div role="alert" className="rounded-xl border border-amber-400/40 bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+              {outputError} {outputData ? "The results below are from the last successful refresh." : "Use Refresh results to retry."}
             </div>
           )}
 
-          {!outputLoading && !outputData && (
+          {!outputLoading && !outputData && !outputError && (
             <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-500 shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
               No OBE output is available yet. Complete the setup, blueprint, and mark entry first.
             </div>
@@ -5473,7 +5417,12 @@ const saveSetup = async () => {
 
           {outputData && (
             <>
-              <div className="grid gap-6 xl:grid-cols-2">
+              <div className="mp-summary">
+                <div className="mp-metric"><div className="mp-metric-label">Students evaluated</div><div className="mp-metric-value"><AnimatedNumber value={(outputData.students || []).length} /></div></div>
+                <div className="mp-metric"><div className="mp-metric-label">Mean CO attainment</div><div className="mp-metric-value">{(outputData.coAttainment || []).length ? <AnimatedNumber value={(outputData.coAttainment || []).reduce((sum, row) => sum + Number(row.attainmentPercent || 0), 0) / outputData.coAttainment.length} decimals={2} suffix="%" /> : "—"}</div></div>
+                <div className="mp-metric"><div className="mp-metric-label">Mean PO attainment</div><div className="mp-metric-value">{(outputData.poAttainment || []).length ? <AnimatedNumber value={(outputData.poAttainment || []).reduce((sum, row) => sum + Number(row.attainmentPercent || 0), 0) / outputData.poAttainment.length} decimals={2} suffix="%" /> : "—"}</div></div>
+              </div>
+              <div className="grid gap-4 xl:grid-cols-2">
                 <SectionCard
                   title="CO Attainment"
                   subtitle="Class achievement against the configured threshold for each Course Outcome."
@@ -5585,7 +5534,7 @@ const saveSetup = async () => {
 
               <SectionCard
                 title="Grade Distribution"
-                subtitle="Grade counts and percentage distribution for the course."
+                subtitle={outputData.gradeCalculation === "obe-assessment-policies" ? "Grades calculated from saved OBE marks using the course assessment policies." : "Grade counts and percentage distribution for the course."}
               >
                 <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(300px,.8fr)]">
                   <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-700">
@@ -5681,7 +5630,7 @@ const saveSetup = async () => {
 
               <SectionCard
                 title="Student CO Achievement"
-                subtitle="Detailed student-wise marks, CO percentage, and achievement status."
+                subtitle={outputData.gradeCalculation === "obe-assessment-policies" ? "Policy-weighted course totals and grades; CO achievement uses the original mapped question marks." : "Detailed student-wise marks, CO percentage, and achievement status."}
               >
                 <div className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-950">
                   <div className="max-h-[68vh] overflow-auto">
@@ -5754,6 +5703,7 @@ const saveSetup = async () => {
         </div>
       )}
 
+      </PageReveal>
       <CourseAssessmentPolicyModal
         open={policyModalOpen}
         onClose={() => setPolicyModalOpen(false)}
@@ -5763,28 +5713,12 @@ const saveSetup = async () => {
         onCourseUpdated={onCourseUpdated}
       />
     </div>
+    </MotionConfig>
   );
 }
 
 function SectionCard({ title, subtitle, actions, children }) {
-  return (
-    <div className="rounded-[28px] border border-slate-200/90 bg-white p-5 shadow-[0_12px_34px_rgba(15,23,42,0.06)] dark:border-slate-800 dark:bg-slate-900 dark:shadow-none">
-      <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-        <div>
-          <h4 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-            {title}
-          </h4>
-          {subtitle && (
-            <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-500 dark:text-slate-400">
-              {subtitle}
-            </p>
-          )}
-        </div>
-        {actions && <div className="shrink-0">{actions}</div>}
-      </div>
-      {children}
-    </div>
-  );
+  return <Card><SectionHeading title={title} subtitle={subtitle} actions={actions} />{children}</Card>;
 }
 
 function MiniBarChart({
@@ -5797,7 +5731,7 @@ function MiniBarChart({
 }) {
   const safeMax = Math.max(1, Number(maxValue) || 1);
   return (
-    <div className="rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-50 to-indigo-50/50 p-4 dark:border-slate-700 dark:from-slate-950 dark:to-indigo-950/20">
+    <div className="mp-chart">
       <div className="mb-4 flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-100">
         <ObeIcon name="chart" className="h-4 w-4 text-indigo-500" />
         {title}
@@ -5813,15 +5747,10 @@ function MiniBarChart({
                   {row?.[labelKey] || "-"}
                 </span>
                 <span className="font-bold tabular-nums text-slate-900 dark:text-slate-100">
-                  {round2(rawValue)}{suffix}
+                  <AnimatedNumber value={round2(rawValue)} decimals={2} suffix={suffix} />
                 </span>
               </div>
-              <div className="h-2.5 overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-800">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-violet-500 transition-all duration-500"
-                  style={{ width: `${width}%` }}
-                />
-              </div>
+              <AnimatedBar percent={width} label={`${row?.[labelKey] || "-"}: ${round2(rawValue)}${suffix}`} />
             </div>
           );
         })}
@@ -5854,6 +5783,8 @@ function ObeIcon({ name, className = "h-4 w-4" }) {
       return <svg {...common}><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>;
     case "marks":
       return <svg {...common}><path d="M4 19h16M6 16l3-3 3 2 6-7"/><path d="M15 8h3v3"/></svg>;
+    case "refresh":
+      return <svg {...common}><path d="M20 11a8 8 0 0 0-14-5L3 9m0 0V4m0 5h5M4 13a8 8 0 0 0 14 5l3-3m0 0v5m0-5h-5"/></svg>;
     case "chart":
       return <svg {...common}><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>;
     case "excel":
@@ -5877,66 +5808,16 @@ function ObeIcon({ name, className = "h-4 w-4" }) {
 
 function OutcomeBlock({ title, rows, onAdd, onRemove, onChange }) {
   return (
-    <SectionCard
-      title={title}
-      subtitle="Keep the code short and the statement complete. These definitions flow into attainment analysis and the official Course Excel."
-      actions={
-        <button
-          type="button"
-          onClick={onAdd}
-          className={`${addButtonClass} inline-flex items-center gap-2`}
-        >
-          <ObeIcon name="plus" className="h-4 w-4" />
-          Add Outcome
-        </button>
-      }
-    >
-      <div className="space-y-3">
+    <SectionCard title={title} subtitle={`${rows?.length || 0} outcomes`} actions={<Button variant="secondary" size="sm" onClick={onAdd}><ObeIcon name="plus" /> Add outcome</Button>}>
+      <div>
         {(rows || []).map((row, index) => (
-          <div
-            key={`${title}-${index}`}
-            className="group grid gap-3 rounded-2xl border border-slate-200 bg-gradient-to-r from-slate-50/90 to-white p-3 transition hover:border-indigo-200 hover:shadow-sm dark:border-slate-800 dark:from-slate-950/60 dark:to-slate-900 dark:hover:border-indigo-500/30 lg:grid-cols-[140px_minmax(0,1fr)_auto] lg:items-start"
-          >
-            <div className="rounded-xl border border-indigo-100 bg-indigo-50/70 p-2.5 dark:border-indigo-500/20 dark:bg-indigo-500/10">
-              <div className="mb-1.5 text-[10px] font-black uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-300">
-                Outcome {index + 1}
-              </div>
-              <input
-                value={row.code}
-                onChange={(e) => onChange(index, "code", e.target.value)}
-                className={`${inputClass} bg-white font-bold uppercase dark:bg-slate-900`}
-              />
-            </div>
-
-            <div>
-              <div className="mb-1.5 text-[10px] font-black uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-                Statement
-              </div>
-              <textarea
-                value={row.statement}
-                onChange={(e) => onChange(index, "statement", e.target.value)}
-                className={`${inputClass} min-h-20 resize-y leading-6`}
-                placeholder="Enter the complete outcome statement"
-              />
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onRemove(index)}
-              className={`${iconDangerButtonClass} h-11 w-11 lg:mt-6`}
-              title="Remove outcome"
-              aria-label="Remove outcome"
-            >
-              <ObeIcon name="trash" className="h-4 w-4" />
-            </button>
-          </div>
+          <motion.div layout="position" transition={spring} key={`${title}-${index}`} className="mp-outcome-row">
+            <label><span className="mp-field-label">Code</span><input aria-label={`${title} code ${index + 1}`} value={row.code} onChange={(e) => onChange(index, "code", e.target.value)} className={`${inputClass} font-bold uppercase`} /></label>
+            <label><span className="mp-field-label">Statement</span><textarea aria-label={`${title} statement ${index + 1}`} value={row.statement} onChange={(e) => onChange(index, "statement", e.target.value)} className={`${inputClass} min-h-[90px] resize-y leading-6`} placeholder="Enter outcome statement" /></label>
+            <Button variant="destructive" size="icon" className="mt-6" onClick={() => onRemove(index)} title="Remove outcome" aria-label={`Remove ${row.code || "outcome " + (index + 1)}`}><ObeIcon name="trash" /></Button>
+          </motion.div>
         ))}
-
-        {!rows?.length && (
-          <div className="rounded-2xl border border-dashed border-slate-300 px-5 py-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
-            No outcomes added yet.
-          </div>
-        )}
+        {!rows?.length && <div className="rounded-xl border border-dashed border-slate-300 p-5 text-sm text-slate-600 dark:border-slate-700 dark:text-slate-300">No outcomes added yet.</div>}
       </div>
     </SectionCard>
   );
@@ -5945,7 +5826,7 @@ function OutcomeBlock({ title, rows, onAdd, onRemove, onChange }) {
 function FormField({ label, children }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+      <span className="mp-field-label">
         {label}
       </span>
       {children}
@@ -5957,7 +5838,7 @@ function HeaderCell({ children, className = "", colSpan }) {
   return (
     <th
       colSpan={colSpan}
-      className={`px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300 ${className}`}
+      className={`bg-slate-50 px-3 py-2.5 text-left text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-200 ${className}`}
     >
       {children}
     </th>
@@ -5968,30 +5849,19 @@ function BodyCell({ children, className = "", colSpan }) {
   return (
     <td
       colSpan={colSpan}
-      className={`px-4 py-3 align-top text-slate-700 dark:text-slate-200 ${className}`}
+      className={`px-3 py-2.5 align-top tabular-nums text-slate-700 dark:text-slate-200 ${className}`}
     >
       {children}
     </td>
   );
 }
 
-const inputClass =
-  "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-indigo-400 dark:focus:ring-indigo-500/20";
-
-const primaryButtonClass =
-  "rounded-2xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60";
-
-const secondaryButtonClass =
-  "cursor-pointer rounded-2xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700";
-
-const addButtonClass =
-  "cursor-pointer rounded-2xl bg-sky-600 px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-sky-600/15 transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-sky-500 dark:hover:bg-sky-400";
-
-const dangerButtonClass =
-  "rounded-2xl border border-rose-200 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-100 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/20";
-
-const iconDangerButtonClass =
-  "inline-flex shrink-0 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 p-0 text-rose-700 transition hover:border-rose-300 hover:bg-rose-100 focus:outline-none focus:ring-2 focus:ring-rose-200 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/20 dark:focus:ring-rose-500/20";
+const inputClass = "mp-input";
+const primaryButtonClass = buttonVariants({ variant: "default" });
+const secondaryButtonClass = buttonVariants({ variant: "secondary" });
+const addButtonClass = buttonVariants({ variant: "secondary" });
+const dangerButtonClass = buttonVariants({ variant: "destructive", size: "sm" });
+const iconDangerButtonClass = buttonVariants({ variant: "destructive", size: "icon" });
 
 const successBadgeClass =
   "inline-flex rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300";

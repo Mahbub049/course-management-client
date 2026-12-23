@@ -609,12 +609,10 @@ export default function TeacherCoursesPage() {
         ) : (
           <>
             <div className="tw-course-table hidden w-full overflow-x-auto md:block">
-              <table className="w-full min-w-[960px] table-fixed text-sm">
+              <table className="w-full min-w-[720px] table-fixed text-sm">
                 <colgroup>
                   <col className="w-[110px]" />
-                  <col className="w-[32%]" />
-                  <col className="w-[100px]" />
-                  <col className="w-[100px]" />
+                  <col />
                   <col className="w-[120px]" />
                   <col className="w-[90px]" />
                   <col className="w-[220px]" />
@@ -627,12 +625,6 @@ export default function TeacherCoursesPage() {
                     </th>
                     <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-400">
                       Title
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide whitespace-nowrap text-slate-600 dark:text-slate-400">
-                      Intake
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide whitespace-nowrap text-slate-600 dark:text-slate-400">
-                      Section
                     </th>
                     <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide whitespace-nowrap text-slate-600 dark:text-slate-400">
                       Semester
@@ -1072,7 +1064,7 @@ function DesktopCourseRow({
           title="Open course"
         >
           <div className="flex min-w-0 items-center gap-2">
-            <span className="truncate font-medium text-slate-900 transition hover:text-primary-700 dark:text-slate-100 dark:hover:text-primary-300">
+            <span className="min-w-0 break-words text-[15px] font-semibold leading-snug text-slate-900 transition hover:text-primary-700 dark:text-slate-100 dark:hover:text-primary-300">
               {course.title}
             </span>
             <span
@@ -1081,18 +1073,10 @@ function DesktopCourseRow({
               {label}
             </span>
           </div>
-          <div className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">
-            {course.semester || "-"} • {course.year || "-"} • Intake {course.intake || "-"} • Section {course.section || "-"}
-          </div>
+          <CourseIdentity course={course} />
         </button>
       </td>
 
-      <td className="whitespace-nowrap px-4 py-4 text-slate-600 dark:text-slate-300">
-        {course.intake || "-"}
-      </td>
-      <td className="whitespace-nowrap px-4 py-4 text-slate-600 dark:text-slate-300">
-        {course.section || "-"}
-      </td>
       <td className="whitespace-nowrap px-4 py-4 text-slate-600 dark:text-slate-300">
         {course.semester || "-"}
       </td>
@@ -1206,12 +1190,7 @@ function MobileCourseCard({
         </span>
       </div>
 
-      <div className="mt-4 grid grid-cols-2 gap-3 rounded-2xl bg-slate-50 p-3 text-center dark:bg-slate-950/80">
-        <InfoTile label="Intake" value={course.intake || "-"} />
-        <InfoTile label="Section" value={course.section || "-"} />
-        <InfoTile label="Semester" value={course.semester || "-"} />
-        <InfoTile label="Year" value={course.year || "-"} />
-      </div>
+      <CourseIdentity course={course} showTerm />
 
       <div className="mt-4 grid grid-cols-2 gap-2">
         <button
@@ -1299,16 +1278,23 @@ function StatCard({ label, value }) {
   );
 }
 
-function InfoTile({ label, value }) {
+// Keep section and intake attached to the course title on every viewport.
+function CourseIdentity({ course, showTerm = false }) {
+  const value = (input) => input === null || input === undefined || input === "" ? "—" : String(input);
   return (
-    <div>
-      <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
-        {label}
-      </div>
-      <div className="mt-1 text-sm font-semibold text-slate-900 dark:text-slate-100">
-        {value}
-      </div>
-    </div>
+    <span className="tw-course-identity">
+      <span className="tw-course-detail tw-course-detail-section">
+        <span>Section</span><strong>{value(course.section)}</strong>
+      </span>
+      <span className="tw-course-detail">
+        <span>Intake</span><strong>{value(course.intake)}</strong>
+      </span>
+      {showTerm && (
+        <span className="tw-course-detail">
+          <span>Term</span><strong>{value(course.semester)} {value(course.year)}</strong>
+        </span>
+      )}
+    </span>
   );
 }
 

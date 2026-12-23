@@ -49,18 +49,15 @@
   .tw-refined .tw-course-table table { width: 100% !important; min-width: 720px; table-layout: fixed; }
   .tw-refined .tw-course-table col:nth-child(1) { width: 96px; }
   .tw-refined .tw-course-table col:nth-child(2) { width: auto; }
-  .tw-refined .tw-course-table col:nth-child(3), .tw-refined .tw-course-table col:nth-child(4) { width: 8%; }
-  .tw-refined .tw-course-table col:nth-child(5) { width: 9%; }
-  .tw-refined .tw-course-table col:nth-child(6) { width: 7%; }
-  .tw-refined .tw-course-table col:nth-child(7) { width: 298px; }
+  .tw-refined .tw-course-table col:nth-child(3) { width: 110px; }
+  .tw-refined .tw-course-table col:nth-child(4) { width: 80px; }
+  .tw-refined .tw-course-table col:nth-child(5) { width: 298px; }
   .tw-refined .tw-course-table th, .tw-refined .tw-note-table th, .tw-refined .tw-eval-table th {
     background: var(--tw-sub); color: var(--tw-muted); padding: 11px 16px; font-weight: 650;
   }
   .tw-refined .tw-course-table td, .tw-refined .tw-note-table td { padding: 12px 16px; vertical-align: middle; }
   .tw-refined .tw-course-table td:nth-child(2) button > div:first-child { flex-wrap: wrap; gap: 4px 8px; }
   .tw-refined .tw-course-table td:nth-child(2) button > div:first-child > span:first-child { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
-  /* Intake, section, term, year are already in their own columns. */
-  .tw-refined .tw-course-table td:nth-child(2) button > div:nth-child(2) { display: none; }
   .tw-refined .tw-course-actions { flex-wrap: nowrap; gap: 5px; }
   .tw-refined .tw-course-actions button, .tw-refined .tw-note-table td:last-child button, .tw-refined .tw-editor-actions button {
     display: inline-flex; align-items: center; justify-content: center; gap: 5px;
@@ -75,7 +72,9 @@
   .tw-refined .tw-course-table tbody tr:hover, .tw-refined .tw-note-table tbody tr:hover { background: var(--tw-hover); }
   /* Narrow desktop sidebar states retain one-line actions. */
   @container (max-width: 1050px) {
-    .tw-refined .tw-course-table col:nth-child(7) { width: 174px; }
+    .tw-refined .tw-course-table col:nth-child(5) { width: 174px; }
+    .tw-refined .tw-course-table col:nth-child(3) { width: 94px; }
+    .tw-refined .tw-course-table col:nth-child(4) { width: 66px; }
     .tw-refined .tw-course-actions button:not(:first-child) .tw-action-label { display: none; }
     .tw-refined .tw-course-actions button { padding-inline: 7px; }
     .tw-refined .tw-course-table td, .tw-refined .tw-course-table th { padding-inline: 10px; }
@@ -182,3 +181,24 @@
   .tw-swal-popup .tw-swal-cancel { background: #e9edf3 !important; color: #334155 !important; }
   html.dark .tw-swal-popup .tw-swal-cancel { background: #253145 !important; color: #e2e8f0 !important; }
 }
+
+
+/* Primary course identity stays immediately beneath its title, including on
+   archived courses and mobile cards. Let long multi-section values wrap. */
+.tw-courses .tw-course-identity {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  margin-top: 8px; min-width: 0; text-align: left;
+}
+.tw-courses .tw-course-detail {
+  display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 4px 6px;
+  min-width: 0; max-width: 100%; padding: 4px 8px;
+  white-space: normal; overflow-wrap: anywhere; font-size: 12px; line-height: 1.4;
+  background: #f4f6fa; color: #54637a; border: 1px solid #dee5ef; border-radius: 7px;
+}
+.tw-courses .tw-course-detail strong { font-weight: 750; color: #172033; }
+.tw-courses .tw-course-detail-section { background: #f0edff; border-color: #ddd5ff; color: #5245a7; }
+.tw-courses .tw-course-detail-section strong { color: #4734aa; }
+.dark .tw-courses .tw-course-detail { background: #172133; border-color: #354256; color: #a7b6cc; }
+.dark .tw-courses .tw-course-detail strong { color: #f0f4ff; }
+.dark .tw-courses .tw-course-detail-section { background: #25203e; border-color: #504575; color: #c9baff; }
+.dark .tw-courses .tw-course-detail-section strong { color: #ddd5ff; }

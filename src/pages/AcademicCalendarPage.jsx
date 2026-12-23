@@ -1,4 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { MotionConfig, motion, useReducedMotion } from "motion/react";
+import { Button, WorkflowNav, PageReveal, AnimatedNumber, Skeleton } from "../components/ui/course-ui";
+import { fade, spring } from "../design/course-motion";
+import "./AcademicCalendarPage.css";
 import { useNavigate } from "react-router-dom";
 import Swal from "sweetalert2";
 import { academicCalendarService } from "../services/academicCalendarService";
@@ -61,6 +65,21 @@ const VISIBILITY_OPTIONS = [
 
 const MAX_EVENT_LANES = 3;
 const CALENDAR_DRAG_TYPE = "application/x-marks-calendar-event";
+const MONTH_FILTERS = [
+  { id: "all", label: "All items" },
+  { id: "Task", label: "Tasks", type: "Task" },
+  { id: "Exam", label: "Exams", type: "Exam" },
+  { id: "Event", label: "Events", type: "Event" },
+  { id: "academic", label: "Official dates", type: "Class" },
+  { id: "shared", label: "All teachers" },
+];
+
+function matchesMonthFilter(item, filter) {
+  if (filter === "all") return true;
+  if (filter === "academic") return item.source === "academic";
+  if (filter === "shared") return item.source === "faculty" && item.visibility === "university";
+  return item.type === filter;
+}
 
 async function refreshNativePhoneReminders() {
   if (!isNativeMobileApp()) return;
@@ -108,6 +127,10 @@ const typeDotStyles = {
   Event: "bg-blue-500",
   Holiday: "bg-rose-500",
   Class: "bg-violet-500",
+  Result: "bg-indigo-500",
+  Attendance: "bg-cyan-500",
+  Payment: "bg-emerald-500",
+  Registration: "bg-sky-500",
   Other: "bg-slate-500",
 };
 
@@ -314,6 +337,11 @@ export default function AcademicCalendarPage() {
   const [loading, setLoading] = useState(true);
   const [activeCategory, setActiveCategory] = useState("All");
   const [search, setSearch] = useState("");
+  const [monthFilter, setMonthFilter] = useState("all");
+  const [fullMobileMonth, setFullMobileMonth] = useState(false);
+  const [calendarError, setCalendarError] = useState("");
+  const [facultyError, setFacultyError] = useState("");
+  const reducedMotion = useReducedMotion();
   const [viewMode, setViewMode] = useState(() => (isTeacher ? "calendar" : "serial"));
   const [currentMonth, setCurrentMonth] = useState(() => {
     const today = new Date();
@@ -335,6 +363,14 @@ export default function AcademicCalendarPage() {
   const endTimeInputRef = useRef(null);
 
   const visibleRange = useMemo(() => getVisibleRange(currentMonth), [currentMonth]);
+  const facultyRequestRef = useRef(0);
+  const rangeKey = `${visibleRange.startDate}:${visibleRange.endDate}`;
+  const currentRangeRef = useRef(rangeKey);
+  currentRangeRef.current = rangeKey;
+
+  useEffect(() => () => {
+    facultyRequestRef.current += 1;
+  }, []);
 
   useEffect(() => {
     loadCalendar();
@@ -352,25 +388,34 @@ export default function AcademicCalendarPage() {
   const loadCalendar = async () => {
     try {
       setLoading(true);
+      setCalendarError("");
       const data = await academicCalendarService.getLatest();
       setCalendar(data.calendar);
     } catch (error) {
       console.error(error);
+      setCalendarError("Could not load official academic dates.");
     } finally {
       setLoading(false);
     }
   };
 
   const loadFacultyEvents = async () => {
+    if (currentRangeRef.current !== rangeKey) return;
+    const requestId = ++facultyRequestRef.current;
+    const isCurrent = () => currentRangeRef.current === rangeKey && facultyRequestRef.current === requestId;
     try {
       setFacultyEventsLoading(true);
+      setFacultyError("");
       const data = await academicCalendarService.getFacultyEvents(visibleRange);
-      setFacultyEvents(data.events || []);
+      if (isCurrent()) setFacultyEvents(data.events || []);
     } catch (error) {
-      console.error(error);
-      setFacultyEvents([]);
+      if (isCurrent()) {
+        console.error(error);
+        setFacultyError("Could not refresh your teacher calendar.");
+        setFacultyEvents([]);
+      }
     } finally {
-      setFacultyEventsLoading(false);
+      if (isCurrent()) setFacultyEventsLoading(false);
     }
   };
 
@@ -418,7 +463,7 @@ export default function AcademicCalendarPage() {
     );
   }, [calendarDays]);
 
-  const calendarItems = useMemo(() => {
+  const allCalendarItems = useMemo(() => {
     const query = search.trim().toLowerCase();
     const officialItems = createAcademicCalendarItems(calendar?.events || []).filter((item) =>
       MONTH_CALENDAR_CATEGORIES.has(item.type)
@@ -426,6 +471,7 @@ export default function AcademicCalendarPage() {
     const teacherItems = createFacultyCalendarItems(facultyEvents || []);
 
     return [...officialItems, ...teacherItems]
+      .filter((item) => item.startDate <= visibleRange.endDate && item.endDate >= visibleRange.startDate)
       .filter((item) => {
         if (!query) return true;
         return [
@@ -443,7 +489,15 @@ export default function AcademicCalendarPage() {
           .includes(query);
       })
       .sort(sortCalendarItems);
-  }, [calendar, facultyEvents, search]);
+  }, [calendar, facultyEvents, search, visibleRange.startDate, visibleRange.endDate]);
+
+  const calendarItems = useMemo(() =>
+    allCalendarItems.filter((item) => matchesMonthFilter(item, monthFilter)),
+    [allCalendarItems, monthFilter]
+  );
+  const monthFilterCounts = useMemo(() => Object.fromEntries(
+    MONTH_FILTERS.map((filter) => [filter.id, allCalendarItems.filter((item) => matchesMonthFilter(item, filter.id)).length])
+  ), [allCalendarItems]);
 
   const agendaItems = useMemo(() => {
     if (!agendaDate) return [];
@@ -748,112 +802,79 @@ export default function AcademicCalendarPage() {
 
   if (loading) {
     return (
-      <div className="space-y-5">
-        <div className="flex min-h-[60vh] items-center justify-center">
-          <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 text-sm font-semibold text-slate-600 shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
-            <span className="h-4 w-4 animate-spin rounded-full border-2 border-violet-500 border-t-transparent" />
-            Loading academic calendar...
+      <div className="mp-workspace ac-workspace" role="status" aria-busy="true" aria-label="Loading academic calendar">
+        <section className="ac-header">
+          <Skeleton className="h-9 w-64 max-w-full" />
+          <Skeleton className="h-5 w-40 max-w-full" />
+        </section>
+        <section className="ac-panel ac-skeleton-panel">
+          <Skeleton className="h-8 w-44" />
+          <div className="ac-skeleton-grid">
+            {Array.from({length: 28}, (_, index) => <Skeleton key={index} className="h-20" />)}
           </div>
-        </div>
+        </section>
       </div>
     );
   }
 
   return (
-    <div className="space-y-5">
-
-      <section className="relative overflow-hidden rounded-[28px] border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
-        <div className="pointer-events-none absolute -right-24 -top-28 h-64 w-64 rounded-full bg-violet-200/45 blur-3xl dark:bg-violet-500/10" />
-        <div className="relative flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
+    <MotionConfig reducedMotion="user">
+    <div className="mp-workspace ac-workspace">
+      <section className="ac-header">
+        <div className="ac-heading">
+          <span className="ac-heading-icon" aria-hidden="true"><CalendarSmallIcon className="h-6 w-6" /></span>
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-violet-600 dark:text-violet-300">
-              <CalendarSmallIcon />
-              Academic timeline
-            </div>
-            <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">
-              {calendar?.title || "Academic Calendar"}
-            </h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500 dark:text-slate-400">
-              Official academic dates, personal tasks and university-wide teacher events in one organised calendar.
-            </p>
-          </div>
-
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            {isTeacher && (
-              <div className="inline-flex rounded-2xl border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-700 dark:bg-slate-950">
-                <button
-                  type="button"
-                  onClick={() => setViewMode("serial")}
-                  className={`rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
-                    viewMode === "serial"
-                      ? "bg-white text-slate-950 shadow-sm dark:bg-slate-800 dark:text-white"
-                      : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-                  }`}
-                >
-                  List
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode("calendar")}
-                  className={`rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
-                    viewMode === "calendar"
-                      ? "bg-white text-slate-950 shadow-sm dark:bg-slate-800 dark:text-white"
-                      : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-                  }`}
-                >
-                  Month
-                </button>
-              </div>
-            )}
-
-            {isTeacher && (
-              <button
-                type="button"
-                onClick={() => navigate("/teacher/academic-calendar/manage")}
-                className="inline-flex items-center justify-center gap-2 rounded-2xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm font-semibold text-violet-700 transition hover:bg-violet-100 dark:border-violet-500/25 dark:bg-violet-500/10 dark:text-violet-200 dark:hover:bg-violet-500/15"
-              >
-                <SettingsIcon />
-                Manage academic dates
-              </button>
-            )}
+            <h1>{calendar?.title || "Academic Calendar"}</h1>
+            <p>{isTeacher ? "Official academic dates, teaching tasks and shared events." : "Official academic dates and activities."}</p>
           </div>
         </div>
+        {isTeacher && (
+          <div className="ac-header-actions">
+            <WorkflowNav compact label="Calendar view" active={viewMode} onChange={setViewMode}
+              items={[{ id: "calendar", label: "Month", icon: <CalendarSmallIcon /> }, { id: "serial", label: "Academic list", icon: <ListIcon /> }]} />
+            <Button variant="secondary" onClick={() => navigate("/teacher/academic-calendar/manage")}><SettingsIcon /> Manage academic dates</Button>
+          </div>
+        )}
       </section>
+      {calendarError && (
+        <div role="alert" className="ac-error">
+          <span>{calendarError}</span><Button variant="secondary" size="sm" onClick={loadCalendar}>Retry</Button>
+        </div>
+      )}
+      <PageReveal pageKey={viewMode} className="min-w-0">
 
       {viewMode === "serial" && (
-        <section className="rounded-[28px] border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
-          <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-            <div className="flex flex-wrap gap-2">
+        <section className="ac-panel ac-list-panel">
+          <div className="ac-list-toolbar">
+            <div>
+              <h2>Academic dates</h2>
+              <p>{filteredEvents.length} of {counts.All} activities</p>
+            </div>
+            <SearchField value={search} onChange={setSearch} />
+          </div>
+          <div className="ac-filters" aria-label="Academic event categories">
               {CATEGORIES.map((category) => (
                 <button
                   key={category}
                   type="button"
                   onClick={() => setActiveCategory(category)}
-                  className={`rounded-full border px-3.5 py-2 text-xs font-semibold transition ${
-                    activeCategory === category
-                      ? "border-slate-900 bg-slate-900 text-white dark:border-violet-500 dark:bg-violet-600"
-                      : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-                  }`}
+                  aria-pressed={activeCategory === category}
+                  className="ac-filter"
                 >
-                  {category} <span className="opacity-65">{counts[category] || 0}</span>
+                  {category} <span className="ac-filter-count">{counts[category] || 0}</span>
                 </button>
               ))}
-            </div>
-
-            <SearchField value={search} onChange={setSearch} />
           </div>
 
-          <div className="mt-6 space-y-7">
+          <div className="ac-list-content">
             {Object.keys(groupedEvents).length === 0 ? (
               <EmptyState text="No academic calendar events match your search." />
             ) : (
               Object.entries(groupedEvents).map(([month, events]) => (
-                <div key={month}>
-                  <h2 className="mb-3 text-lg font-bold text-slate-950 dark:text-white">
-                    {month}
-                  </h2>
-                  <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800">
-                    <div className="hidden grid-cols-[190px_140px_150px_1fr] bg-slate-50 px-4 py-3 text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500 dark:bg-slate-800/80 dark:text-slate-400 md:grid">
+                <section key={month} className="ac-list-group">
+                  <div className="ac-list-month"><CalendarSmallIcon /><h3>{month}</h3><span>{events.length} activities</span></div>
+                  <div className="ac-list-table">
+                    <div className="ac-list-columns">
                       <div>Date</div>
                       <div>Day</div>
                       <div>Type</div>
@@ -863,11 +884,7 @@ export default function AcademicCalendarPage() {
                     {events.map((event) => (
                       <div
                         key={event._id}
-                        className={`grid gap-3 border-t border-slate-200 px-4 py-4 first:border-t-0 dark:border-slate-800 md:grid-cols-[190px_140px_150px_1fr] ${
-                          event.isHighlighted
-                            ? "bg-amber-50/45 dark:bg-amber-500/5"
-                            : "bg-white dark:bg-slate-900"
-                        }`}
+                        className={`ac-list-row ${event.isHighlighted ? "ac-highlighted" : ""}`}
                       >
                         <div className="text-sm font-semibold text-slate-950 dark:text-white">
                           {event.dateText}
@@ -897,7 +914,7 @@ export default function AcademicCalendarPage() {
                       </div>
                     ))}
                   </div>
-                </div>
+                </section>
               ))
             )}
           </div>
@@ -905,89 +922,51 @@ export default function AcademicCalendarPage() {
       )}
 
       {isTeacher && viewMode === "calendar" && (
-        <section className="overflow-hidden rounded-[28px] border border-slate-200/80 bg-white shadow-sm dark:border-slate-700/70 dark:bg-[#0b1220] dark:shadow-[0_18px_55px_rgba(0,0,0,0.28)]">
-          <div className="border-b border-slate-200 p-4 dark:border-slate-700/70 dark:bg-[#0d1626] sm:p-5">
-            <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-              <div className="flex items-center gap-3">
-                <div>
-                  <h2 className="text-xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-2xl">
-                    {monthLabel(currentMonth)}
-                  </h2>
-                  <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                    Click a date to add an item. Drag your own items to another date, or reorder them on the same date.
-                  </p>
-                </div>
-                {facultyEventsLoading && (
-                  <span className="hidden h-4 w-4 animate-spin rounded-full border-2 border-violet-500 border-t-transparent sm:block" />
-                )}
+        <section className="ac-panel ac-month-panel" data-full-mobile={fullMobileMonth} aria-label="Monthly academic calendar">
+          <div className="ac-month-toolbar">
+            <div className="ac-month-heading">
+              <div className="ac-month-nav" aria-label="Navigate months">
+                <Button variant="ghost" size="icon" onClick={goToPreviousMonth} aria-label="Previous month"><ChevronLeftIcon /></Button>
+                <Button variant="ghost" size="icon" onClick={goToNextMonth} aria-label="Next month"><ChevronRightIcon /></Button>
               </div>
-
-              <div className="flex flex-col gap-3 md:flex-row md:items-center">
-                <SearchField value={search} onChange={setSearch} compact />
-
-                <div className="inline-flex items-center rounded-2xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-700 dark:bg-slate-950">
-                  <button
-                    type="button"
-                    onClick={goToPreviousMonth}
-                    className="rounded-xl p-2.5 text-slate-600 transition hover:bg-white hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
-                    aria-label="Previous month"
-                  >
-                    <ChevronLeftIcon />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={goToToday}
-                    className="rounded-xl px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800"
-                  >
-                    Today
-                  </button>
-                  <button
-                    type="button"
-                    onClick={goToNextMonth}
-                    className="rounded-xl p-2.5 text-slate-600 transition hover:bg-white hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
-                    aria-label="Next month"
-                  >
-                    <ChevronRightIcon />
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => openCreateModal()}
-                  className="inline-flex items-center justify-center gap-2 rounded-2xl bg-violet-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-violet-700"
-                >
-                  <PlusIcon />
-                  New item
-                </button>
-              </div>
+              <motion.h2 key={monthLabel(currentMonth)} initial={reducedMotion ? false : { opacity: .65 }} animate={{opacity: 1}} transition={fade} aria-live="polite">
+                {monthLabel(currentMonth)}
+              </motion.h2>
+              <Button variant="secondary" size="sm" onClick={goToToday}>Today</Button>
             </div>
-
-            <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-              <LegendItem type="Task" label="Task" />
-              <LegendItem type="Exam" label="Exam" />
-              <LegendItem type="Event" label="Event" />
-              <span className="inline-flex items-center gap-1.5">
-                <UniversityIcon className="h-3.5 w-3.5" /> All teachers
-              </span>
-              <span className="ml-auto hidden text-slate-400 dark:text-slate-500 lg:inline">
-                {calendarItems.length} visible items
-              </span>
+            <div className="ac-month-actions">
+              <SearchField value={search} onChange={setSearch} compact />
+              <Button onClick={() => openCreateModal()}><PlusIcon /> New item</Button>
             </div>
           </div>
-
-          <div className="overflow-x-auto">
-            <div className="min-w-[1050px]">
-              <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50/90 text-[11px] font-bold uppercase tracking-[0.13em] text-slate-500 dark:border-slate-700/70 dark:bg-[#182235] dark:text-slate-300">
-                {weekDays.map((day, index) => (
-                  <div
-                    key={day}
-                    className={`px-3 py-3.5 ${index < 6 ? "border-r border-slate-200 dark:border-slate-700/70" : ""}`}
-                  >
-                    {day}
-                  </div>
-                ))}
+          <div className="ac-filter-toolbar">
+            <div className="ac-filters" aria-label="Filter monthly items">
+              {MONTH_FILTERS.map((filter) => (
+                <button type="button" key={filter.id} aria-pressed={monthFilter === filter.id}
+                  onClick={() => setMonthFilter(filter.id)} className="ac-filter">
+                  {filter.id === "shared" ? <UniversityIcon className="h-3.5 w-3.5" /> : filter.type && <span className={`ac-dot ${typeDotStyles[filter.type]}`} />}
+                  {filter.label}<span className="ac-filter-count">{monthFilterCounts[filter.id]}</span>
+                </button>
+              ))}
+            </div>
+            <div className="ac-visible-count" aria-live="polite">
+              {facultyEventsLoading ? <><span className="ac-spinner" /> Refreshing…</> : <><AnimatedNumber value={calendarItems.length} /> visible items</>}
+            </div>
+          </div>
+          {facultyError && <div className="ac-error ac-inline-error" role="alert"><span>{facultyError}</span><Button variant="secondary" size="sm" onClick={loadFacultyEvents}>Retry</Button></div>}
+          <div className="ac-mobile-view-control">
+            <span>{fullMobileMonth ? "Scroll horizontally to see the full week." : "Tap a date for its schedule."}</span>
+            <Button variant="secondary" size="sm" aria-pressed={fullMobileMonth} onClick={() => setFullMobileMonth(value => !value)}>{fullMobileMonth ? "Compact view" : "Full calendar"}</Button>
+          </div>
+          <div className="ac-calendar-help">
+            <span>Click a date to add an item, or its item count to see the full schedule.</span>
+            <span className="ac-desktop-hint">Drag your items to move or reorder them.</span>
+          </div>
+          <div className="ac-desktop-calendar" aria-busy={facultyEventsLoading}>
+            <div className="ac-month-grid">
+              <div className="ac-weekdays">
+                {weekDays.map((day, index) => <div key={day} data-weekend={index === 5 || index === 6}>{day}</div>)}
               </div>
-
               {calendarWeeks.map((week, index) => (
                 <CalendarWeek
                   key={week[0].iso}
@@ -1003,8 +982,16 @@ export default function AcademicCalendarPage() {
               ))}
             </div>
           </div>
+          <MobileMonth days={calendarDays} items={calendarItems} onOpenAgenda={setAgendaDate} loading={facultyEventsLoading} />
+          <footer className="ac-calendar-footer">
+            <div className="ac-legend">
+              {["Task", "Exam", "Event", "Holiday", "Class", "Result", "Attendance"].map((type) => <LegendItem key={type} type={type} label={type} />)}
+            </div>
+            <span className="ac-footer-shared"><UniversityIcon className="h-3.5 w-3.5" /> Shared with teachers</span>
+          </footer>
         </section>
       )}
+      </PageReveal>
 
       {agendaDate && (
         <DayAgendaModal
@@ -1034,6 +1021,7 @@ export default function AcademicCalendarPage() {
         />
       )}
     </div>
+    </MotionConfig>
   );
 }
 
@@ -1057,21 +1045,22 @@ function CalendarWeek({
     [days, items]
   );
 
+  const countsByDay = useMemo(() => Object.fromEntries(days.map(day => [
+    day.iso, items.filter(item => itemCoversDate(item, day.iso)).length,
+  ])), [days, items]);
+  const laneCount = Math.max(0, ...visibleSegments.map(segment => segment.lane + 1));
+  const weekHeight = Math.max(124, 45 + laneCount * 33 + (Object.keys(hiddenByDate).length ? 35 : 18));
+
   return (
-    <div
-      className={`relative h-[170px] bg-white dark:bg-[#08111f] ${
-        isLast ? "" : "border-b border-slate-200 dark:border-slate-700/70"
-      }`}
-    >
-      <div className="absolute inset-0 grid grid-cols-7">
+    <div className="ac-week" data-last={isLast} style={{ "--ac-week-height": `${weekHeight}px` }}>
+      <div className="ac-week-cells">
         {days.map((day, index) => {
           const hiddenCount = hiddenByDate[day.iso] || 0;
-
+          const count = countsByDay[day.iso] || 0;
+          const dateLabel = formatFriendlyDate(day.iso, {includeYear: true});
           return (
-            <button
-              key={day.iso}
-              type="button"
-              onClick={() => onCreate(day.iso)}
+            <div key={day.iso} className="ac-day" data-outside={!day.inCurrentMonth} data-today={day.isToday}
+              data-weekend={index === 5 || index === 6} data-drop={dragTargetDate === day.iso}
               onDragOver={(event) => {
                 if (!Array.from(event.dataTransfer?.types || []).includes(CALENDAR_DRAG_TYPE)) return;
                 event.preventDefault();
@@ -1104,58 +1093,30 @@ function CalendarWeek({
                   suppressClickRef.current = false;
                 }, 0);
               }}
-              className={`relative block p-2.5 text-left transition focus:outline-none focus:ring-2 focus:ring-inset focus:ring-violet-500 ${
-                index < 6 ? "border-r border-slate-200 dark:border-slate-700/70" : ""
-              } ${
-                day.inCurrentMonth
-                  ? "bg-white hover:bg-violet-50/45 dark:bg-[#08111f] dark:hover:bg-[#101b2e]"
-                  : "bg-slate-50/65 hover:bg-slate-100 dark:bg-[#060d18] dark:hover:bg-[#0b1424]"
-              } ${
-                dragTargetDate === day.iso
-                  ? "z-10 bg-violet-100/80 ring-2 ring-inset ring-violet-500 dark:bg-violet-500/15"
-                  : ""
-              }`}
             >
-              <span
-                className={`absolute left-2.5 top-2.5 z-30 inline-flex h-7 min-w-7 items-center justify-center rounded-full px-1.5 text-xs font-bold ${
-                  day.isToday
-                    ? "bg-violet-600 text-white shadow-sm"
-                    : day.inCurrentMonth
-                    ? "text-slate-800 dark:text-slate-100"
-                    : "text-slate-400 dark:text-slate-600"
-                }`}
-              >
-                {day.date.getDate()}
-              </span>
-
-              {hiddenCount > 0 && (
-                <span
-                  role="button"
-                  tabIndex={0}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onOpenAgenda(day.iso);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.stopPropagation();
-                      onOpenAgenda(day.iso);
-                    }
-                  }}
-                  className="absolute bottom-2 left-2 right-2 rounded-lg border border-transparent px-2 py-1 text-xs font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:bg-slate-800/80 dark:hover:text-white"
-                >
-                  +{hiddenCount} more
-                </span>
+              <button type="button" className="ac-day-create" onClick={() => onCreate(day.iso)}
+                aria-label={`Add item on ${dateLabel}`} title={`Add item on ${dateLabel}`}>
+                <span className="ac-day-number">{day.date.getDate()}</span>
+                <span className="ac-day-plus" aria-hidden="true"><PlusIcon /></span>
+              </button>
+              {count > 0 && (
+                <button type="button" className="ac-day-count" onClick={() => onOpenAgenda(day.iso)}
+                  aria-label={`View ${count} items on ${dateLabel}`} title={`View all ${count} items`}>
+                  {count}<span className="ac-count-label"> {count === 1 ? "item" : "items"}</span>
+                </button>
               )}
-            </button>
+              {hiddenCount > 0 && (
+                <button type="button" className="ac-more" onClick={() => onOpenAgenda(day.iso)}
+                  aria-label={`View all ${count} items on ${dateLabel}, including ${hiddenCount} more`}>
+                  +{hiddenCount} more <ChevronRightIcon className="h-3 w-3" />
+                </button>
+              )}
+            </div>
           );
         })}
       </div>
 
-      <div
-        className="pointer-events-none absolute inset-x-0 z-20 grid grid-cols-7 auto-rows-[27px] gap-y-1"
-        style={{ top: "44px" }}
-      >
+      <div className="ac-event-lanes">
         {visibleSegments.map((segment) => {
           const style = categoryStyles[segment.type] || categoryStyles.Other;
           const showTime = segment.startColumn === segment.endColumn && segment.startTime;
@@ -1229,13 +1190,11 @@ function CalendarWeek({
                 if (suppressClickRef.current) return;
                 onOpenItem(segment);
               }}
-              className={`pointer-events-auto mx-1 flex min-w-0 items-center gap-1.5 overflow-hidden border px-2 py-1 text-left text-[11px] font-semibold leading-none shadow-[0_1px_1px_rgba(15,23,42,0.04)] transition hover:-translate-y-px hover:brightness-[1.04] hover:shadow-sm dark:shadow-[0_5px_16px_rgba(0,0,0,0.22)] dark:hover:brightness-110 ${style} ${
-                segment.source === "faculty" && segment.canEdit ? "cursor-grab active:cursor-grabbing" : ""
-              } ${draggedId === segment.id ? "opacity-45" : ""} ${
-                dragTargetId === segment.id ? "ring-2 ring-violet-500 ring-offset-1 dark:ring-offset-slate-950" : ""
-              } ${segment.startsBeforeWeek ? "rounded-l-sm" : "rounded-l-lg"} ${
-                segment.endsAfterWeek ? "rounded-r-sm" : "rounded-r-lg"
-              }`}
+              className={`ac-event ${style} ${segment.source === "faculty" && segment.canEdit ? "ac-event-editable" : ""}`}
+              data-dragging={draggedId === segment.id}
+              data-target={dragTargetId === segment.id}
+              data-continues-left={segment.startsBeforeWeek}
+              data-continues-right={segment.endsAfterWeek}
               style={{
                 gridColumn: `${segment.startColumn + 1} / span ${segment.span}`,
                 gridRow: segment.lane + 1,
@@ -1245,16 +1204,12 @@ function CalendarWeek({
               }${segment.source === "faculty" && segment.canEdit ? "\nDrag to another date, or drop on one of your items to reorder." : ""}`}
             >
               <span
-                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                  typeDotStyles[segment.type] || typeDotStyles.Other
-                }`}
+                className={`ac-event-marker ${typeDotStyles[segment.type] || typeDotStyles.Other}`}
               />
               {showTime && (
-                <span className="shrink-0 font-medium opacity-75">
-                  {formatClock(segment.startTime)}
-                </span>
+                <span className="ac-event-time">{formatClock(segment.startTime)}</span>
               )}
-              <span className="truncate">{segment.title}</span>
+              <span className="ac-event-title">{segment.title}</span>
               {segment.visibility === "university" && segment.source === "faculty" && (
                 <UniversityIcon className="ml-auto h-3 w-3 shrink-0 opacity-70" />
               )}
@@ -1266,10 +1221,75 @@ function CalendarWeek({
   );
 }
 
-function DayAgendaModal({ date, items, onClose, onCreate, onOpenItem }) {
+function MobileMonth({ days, items, onOpenAgenda, loading }) {
+  const perDay = useMemo(() => Object.fromEntries(days.map(day => [
+    day.iso, items.filter(item => itemCoversDate(item, day.iso)),
+  ])), [days, items]);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm">
-      <div className="max-h-[88vh] w-full max-w-xl overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+    <div className="ac-mobile-calendar" aria-busy={loading}>
+      <p>Tap a date to view or add items. Dots indicate item types.</p>
+      <div className="ac-mobile-grid">
+        {weekDays.map(day => <div className="ac-mobile-weekday" key={day}>{day}</div>)}
+        {days.map(day => {
+          const entries = perDay[day.iso] || [];
+          const types = [...new Set(entries.map(item => item.type))].slice(0, 3);
+          return (
+            <button key={day.iso} type="button" className="ac-mobile-day"
+              data-outside={!day.inCurrentMonth} data-today={day.isToday}
+              onClick={() => onOpenAgenda(day.iso)}
+              aria-label={`${formatFriendlyDate(day.iso, {includeYear: true})}, ${entries.length} items`}>
+              <span className="ac-mobile-number">{day.date.getDate()}</span>
+              <span className="ac-mobile-indicators" aria-hidden="true">
+                {types.map(type => <span key={type} className={`ac-dot ${typeDotStyles[type] || typeDotStyles.Other}`} />)}
+              </span>
+              {entries.length > 0 && <span className="ac-mobile-count">{entries.length}</span>}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function useCalendarDialog(onClose) {
+  const ref = useRef(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    const previous = document.activeElement;
+    const panel = ref.current;
+    if (!panel) return;
+    panel.focus({preventScroll: true});
+    const handleKey = (event) => {
+      if (document.querySelector(".swal2-container")) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeRef.current();
+      }
+      if (event.key !== "Tab") return;
+      const focusable = [...panel.querySelectorAll("button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex='0']")].filter(element => element.getClientRects().length);
+      if (!focusable.length) { event.preventDefault(); return; }
+      const first = focusable[0], last = focusable[focusable.length - 1];
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === panel)) {event.preventDefault(); last.focus();}
+      else if (!event.shiftKey && (document.activeElement === last || document.activeElement === panel)) {event.preventDefault(); first.focus();}
+    };
+    panel.addEventListener("keydown", handleKey);
+    return () => {
+      panel.removeEventListener("keydown", handleKey);
+      if (previous?.isConnected) previous.focus({preventScroll:true});
+    };
+  }, []);
+  return ref;
+}
+
+function DayAgendaModal({ date, items, onClose, onCreate, onOpenItem }) {
+  const dialogRef = useCalendarDialog(onClose);
+  const reduced = useReducedMotion();
+  return (
+    <div className="ac-dialog-backdrop">
+      <motion.div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Day schedule" tabIndex={-1}
+        initial={reduced ? false : { opacity: 0, y: 8, scale: .985 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={spring}
+        className="ac-dialog ac-agenda-dialog">
         <div className="flex items-start justify-between gap-4 border-b border-slate-200 p-5 dark:border-slate-800">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.14em] text-violet-600 dark:text-violet-300">
@@ -1345,7 +1365,7 @@ function DayAgendaModal({ date, items, onClose, onCreate, onOpenItem }) {
             <PlusIcon /> Add item
           </button>
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }
@@ -1365,6 +1385,8 @@ function CalendarItemModal({
   onSubmit,
   onDelete,
 }) {
+  const dialogRef = useCalendarDialog(onClose);
+  const reduced = useReducedMotion();
   const readOnly = mode === "view";
   const isOfficial = item?.source === "academic";
   const heading =
@@ -1375,8 +1397,10 @@ function CalendarItemModal({
       : "Calendar item details";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
-      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-[30px] border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+    <div className="ac-dialog-backdrop">
+      <motion.div ref={dialogRef} role="dialog" aria-modal="true" aria-label={heading} tabIndex={-1}
+        initial={reduced ? false : { opacity: 0, y: 8, scale: .985 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={spring}
+        className="ac-dialog ac-item-dialog">
         <form onSubmit={onSubmit}>
           <div className="flex items-start justify-between gap-4 border-b border-slate-200 p-5 dark:border-slate-800 sm:p-6">
             <div className="min-w-0">
@@ -1424,6 +1448,9 @@ function CalendarItemModal({
 
             <div>
               <FieldLabel>Type</FieldLabel>
+              {isOfficial ? (
+                <div className="mt-2"><span className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold ${categoryStyles[item?.type] || categoryStyles.Other}`}><span className={`ac-dot ${typeDotStyles[item?.type] || typeDotStyles.Other}`} />{item?.type || "Other"}</span></div>
+              ) : (
               <div className="mt-2 grid grid-cols-3 gap-2">
                 {FACULTY_EVENT_TYPES.map((type) => {
                   const selected = form.type === type;
@@ -1439,12 +1466,13 @@ function CalendarItemModal({
                           : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-800"
                       }`}
                     >
-                      <span className={`h-2 w-2 rounded-full ${typeDotStyles[type]}`} />
+                      <span className={`ac-dot ${typeDotStyles[type] || typeDotStyles.Other}`} />
                       {type}
                     </button>
                   );
                 })}
               </div>
+              )}
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -1574,7 +1602,7 @@ function CalendarItemModal({
             </div>
           </div>
         </form>
-      </div>
+      </motion.div>
     </div>
   );
 }
@@ -1619,24 +1647,20 @@ function PickerField({
   );
 }
 
-function SearchField({ value, onChange, compact = false }) {
+function SearchField({ value, onChange }) {
   return (
-    <label className={`relative block w-full ${compact ? "md:w-64" : "xl:w-72"}`}>
+    <div className="ac-search">
       <SearchIcon />
-      <input
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder="Search calendar..."
-        className="w-full rounded-2xl border border-slate-200 bg-white py-3 pl-10 pr-4 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-violet-500 focus:ring-4 focus:ring-violet-500/10 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-      />
-    </label>
+      <input aria-label="Search calendar" value={value} onChange={(event) => onChange(event.target.value)} placeholder="Search calendar..." />
+      {value && <button type="button" className="ac-search-clear" aria-label="Clear calendar search" onClick={() => onChange("")}><CloseIcon /></button>}
+    </div>
   );
 }
 
 function LegendItem({ type, label }) {
   return (
     <span className="inline-flex items-center gap-1.5">
-      <span className={`h-2 w-2 rounded-full ${typeDotStyles[type]}`} />
+      <span className={`ac-dot ${typeDotStyles[type] || typeDotStyles.Other}`} />
       {label}
     </span>
   );
@@ -1680,6 +1704,10 @@ function CalendarSmallIcon({ className = "h-4 w-4" }) {
       <path d="M16 3v4M8 3v4M3 10h18" />
     </svg>
   );
+}
+
+function ListIcon() {
+  return <svg aria-hidden="true" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>;
 }
 
 function SettingsIcon() {

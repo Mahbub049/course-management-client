@@ -6,13 +6,16 @@ import { fetchTeacherComplaints } from "../services/complaintService";
 import { getMyRoutine, getTeacherCounsellingBookings } from "../services/routineService";
 import { getAuthItem } from "../utils/authStorage";
 import { academicCalendarService } from "../services/academicCalendarService";
+import { getDashboardExamDuties } from "../services/examDutyService";
+import { getActiveExamPeriod, getDashboardDuties } from "../utils/dashboardExamMode.js";
 import { addDays, formatClock, formatFriendlyDate, isoFromDate } from "../utils/calendarUtils";
 import { buildUpcomingSchedule, getScheduleTimingLabel } from "../utils/upcomingSchedule";
 import { createRoutineShell } from "../utils/routineConfig";
 import { dhakaDashboardTime, getTodayClassSlots } from "../utils/teacherDashboardData.js";
 import "./TeacherDashboard.css";
 
-const SOURCES = ["courses", "issues", "counselling", "faculty", "academic", "routine"];
+const BASE_SOURCES = ["courses", "issues", "counselling", "faculty", "routine"];
+const SOURCES = [...BASE_SOURCES, "academic", "duties"];
 const initialData = () => Object.fromEntries(SOURCES.map(key => [key, { status: "loading", value: null }]));
 const available = source => source.status === "ready";
 const numberLabel = (source, count) => source.status === "loading" ? "…" : available(source) ? String(count) : "—";
@@ -46,7 +49,10 @@ export default function TeacherDashboard() {
   useEffect(() => {
     if (role !== "teacher") return;
     let active = true;
-    setData(initialData());
+    setData(previous => ({
+      ...previous,
+      ...Object.fromEntries(BASE_SOURCES.map(key => [key, { status: "loading", value: null }])),
+    }));
     // Independent requests: no single slow or failed endpoint blocks other sections.
     const run = async (key, request) => {
       try {
@@ -61,7 +67,6 @@ export default function TeacherDashboard() {
     run("issues", fetchTeacherComplaints);
     run("counselling", getTeacherCounsellingBookings);
     run("faculty", () => academicCalendarService.getFacultyEvents({ startDate, endDate }));
-    run("academic", academicCalendarService.getLatest);
     run("routine", async () => {
       const response = await getMyRoutine();
       return response?.routine ? createRoutineShell(response.routine, response.defaults, response.profile, response.courses) : null;
@@ -69,6 +74,58 @@ export default function TeacherDashboard() {
     return () => { active = false; };
   }, [role, token, startDate, endDate, refresh]);
 
+  // Calendar and duty assignments can change while the teacher is on the
+  // dashboard. Refresh independently, including on returning to the app.
+  useEffect(() => {
+    if (role !== "teacher") return;
+    let active = true, running = false, lastStarted = 0;
+    setData(previous => ({
+      ...previous,
+      academic: {status:"loading", value:null},
+      duties: {status:"loading", value:null},
+    }));
+    const run = async (key, request) => {
+      try {
+        const value = await request();
+        if (active) setData(previous => ({...previous,[key]:{status:"ready",value}}));
+      } catch (error) {
+        console.error(`Dashboard ${key} refresh failed`,error);
+        if (active) setData(previous => ({
+          ...previous,
+          [key]:{status:"error",value:key==="academic"?previous[key].value:null,
+            message:error?.response?.data?.message || "Could not refresh this information."},
+        }));
+      }
+    };
+    const poll = async (force = false) => {
+      if (!active || running || (!force && (document.hidden || Date.now() - lastStarted < 15000))) return;
+      running = true;
+      lastStarted = Date.now();
+      try {
+        await Promise.all([
+          run("academic",academicCalendarService.getLatest),
+          run("duties",getDashboardExamDuties),
+        ]);
+      } finally { running = false; }
+    };
+    const onReturn = () => { if (!document.hidden) poll(); };
+    poll(true);
+    const timer = setInterval(onReturn,120000);
+    document.addEventListener("visibilitychange",onReturn);
+    window.addEventListener("focus",onReturn);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange",onReturn);
+      window.removeEventListener("focus",onReturn);
+    };
+  }, [role, token, startDate, refresh]);
+
+  const examPeriod = useMemo(() => getActiveExamPeriod(data.academic.value?.calendar,startDate), [data.academic.value,startDate]);
+  const examMode = Boolean(examPeriod);
+  const calendarPending = data.academic.status === "loading" && !data.academic.value;
+  const dutyView = useMemo(() => getDashboardDuties(data.duties.value?.duties,time), [data.duties.value,time.date,time.minutes]);
+  const tomorrowDate = isoFromDate(addDays(time.calendarDate,1));
   const courses = Array.isArray(data.courses.value) ? data.courses.value : [];
   const issues = Array.isArray(data.issues.value) ? data.issues.value.filter(c => c.status === "open" || c.status === "in_review") : [];
   const bookings = Array.isArray(data.counselling.value?.bookings) ? data.counselling.value.bookings.filter(b => b.status === "pending") : [];
@@ -107,7 +164,19 @@ export default function TeacherDashboard() {
           <h1 className="mt-2 break-words text-xl font-bold tracking-tight text-slate-950 dark:text-white">
             {teacherName}
           </h1>
+          {examPeriod && <ExamPeriodBadge period={examPeriod} />}
         </div>
+
+        {(examMode || dutyView.next || data.duties.status === "error") && (
+          <MobileNextDuty source={data.duties} duty={dutyView.next} today={startDate}
+            tomorrow={tomorrowDate} onRetry={() => setRefresh(n => n + 1)} />
+        )}
+        {data.academic.status === "error" && !data.academic.value && (
+          <div className="td-mobile-calendar-warning" role="status">
+            Could not check the academic calendar. Attendance remains available.
+            <button type="button" onClick={() => setRefresh(n => n + 1)}>Retry</button>
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-3">
           <MobileCountCard
@@ -126,10 +195,11 @@ export default function TeacherDashboard() {
 
         <div className="grid grid-cols-2 gap-3">
           <MobileActionButton
-            title="Attendance"
-            icon={<CheckIcon />}
-            onClick={() => navigate("/teacher/attendance")}
-            accent="emerald"
+            title={calendarPending ? "Checking schedule…" : examMode ? "Exam Duties" : "Attendance"}
+            icon={calendarPending ? <ClockIcon /> : examMode ? <CalendarIcon /> : <CheckIcon />}
+            onClick={() => navigate(examMode ? "/teacher/exam-duties" : "/teacher/attendance")}
+            accent={examMode ? "exam" : "emerald"}
+            disabled={calendarPending}
           />
           <MobileActionButton
             title="Notebook"
@@ -169,16 +239,17 @@ export default function TeacherDashboard() {
           <p className="td-greeting">{time.greeting}, <strong>{teacherName}</strong></p>
           <h1>Teacher Dashboard</h1>
           <div className="td-date"><CalendarIcon /> {dateLabel}<span className="td-date-divider"/><ClockIcon /> {liveTime} <span className="td-muted">BST</span></div>
+          {examPeriod && <ExamPeriodBadge period={examPeriod} />}
         </div>
         <div className="td-quick">
           <div className="td-quick-heading"><h2>Quick actions</h2><button className="td-text-link td-refresh" type="button" disabled={loading} onClick={() => setRefresh(n => n + 1)}><RefreshIcon />{loading ? "Updating…" : "Refresh"}</button></div>
           <div className="td-quick-grid">
-            <QuickAction to="/teacher/attendance" icon={<CheckIcon />} primary>Take Attendance</QuickAction>
+            {examMode ? <QuickAction to="/teacher/exam-duties" icon={<CalendarIcon />} primary>Exam Duties</QuickAction> : <QuickAction to="/teacher/attendance" icon={<CheckIcon />} primary>Take Attendance</QuickAction>}
             <QuickAction to="/teacher/attendance-sheet" icon={<SheetIcon />}>Attendance Sheet</QuickAction>
             <QuickAction to="/teacher/notebook" icon={<BookIcon />}>Notebook</QuickAction>
             <QuickAction to="/teacher/courses" icon={<GridIcon />}>View Courses</QuickAction>
             <QuickAction to="/teacher/counselling" icon={<MessageIcon />}>Counselling</QuickAction>
-            <QuickAction to="/teacher/exam-duties" icon={<CalendarIcon />}>Exam Duties</QuickAction>
+            {examMode ? <QuickAction to="/teacher/attendance" icon={<CheckIcon />}>Take Attendance</QuickAction> : <QuickAction to="/teacher/exam-duties" icon={<CalendarIcon />}>Exam Duties</QuickAction>}
           </div>
         </div>
       </section>
@@ -187,7 +258,11 @@ export default function TeacherDashboard() {
         <Metric label="Active courses" value={numberLabel(data.courses, courses.length)} hint="Courses you manage" to="/teacher/courses" icon={<BookIcon />} />
         <Metric label="Pending issues" value={numberLabel(data.issues, issues.length)} hint="Open or in review" to="/teacher/issues" icon={<AlertIcon />} attention={issues.length > 0} />
         <Metric label="Counselling" value={numberLabel(data.counselling, bookings.length)} hint="Pending requests" to="/teacher/counselling" icon={<MessageIcon />} attention={bookings.length > 0} />
-        <Metric label="Today's class slots" value={data.routine.status === "ready" && !data.routine.value ? "—" : numberLabel(data.routine, classes.length)} hint="From your saved routine" to="/teacher/routine" icon={<CalendarIcon />} />
+        {examMode ? (
+          <Metric label="Today's duties" value={numberLabel(data.duties,dutyView.today.length)} hint="Your assigned exam schedule" to="/teacher/exam-duties" icon={<CalendarIcon />} />
+        ) : (
+          <Metric label="Today's class slots" value={calendarPending ? "…" : data.routine.status === "ready" && !data.routine.value ? "—" : numberLabel(data.routine,classes.length)} hint="From your saved routine" to="/teacher/routine" icon={<CalendarIcon />} />
+        )}
       </section>
       {hasErrors && <div className="td-error" role="status"><AlertIcon /><span>Some dashboard data could not be loaded. Available sections are still usable.</span><button type="button" onClick={() => setRefresh(n => n + 1)}>Retry</button></div>}
       <div className="td-work-grid">
@@ -201,19 +276,132 @@ export default function TeacherDashboard() {
           {scheduleError && shown.length > 0 && <p className="td-small td-muted">Showing available calendar items. Some sources are unavailable.</p>}
           <DashboardPager page={activeEventPage} count={eventPageCount} total={filtered.length} size={eventPageSize} label="events" onChange={setSchedulePage} />
         </section>
+        {examMode ? (
+          <DesktopDutyPanel source={data.duties} duties={dutyView}
+            today={startDate} tomorrow={tomorrowDate} size={classPageSize}
+            onRetry={() => setRefresh(n => n + 1)} />
+        ) : (
         <section className="td-panel td-section td-routine">
           <SectionHeading icon={<ClockIcon />} title="Today's classes" subtitle="Scheduled routine · Bangladesh time" to="/teacher/routine" link="Routine" />
-          <div className="td-routine-list" aria-busy={data.routine.status === "loading"}>
-            {data.routine.status === "loading" ? <Skeleton /> : data.routine.status === "error" ? <EmptyState icon={<AlertIcon />} title="Routine unavailable" text="Retry to load your saved timetable." /> : !data.routine.value ? <EmptyState icon={<CalendarIcon />} title="No saved routine" text="Set up your timetable to see today's classes." /> : !classes.length ? <EmptyState icon={<CheckIcon />} title="No classes scheduled" text="" /> : shownClasses.map(slot => <div className={`td-class-row ${slot.status === "In progress" ? "td-class-live" : ""}`} key={slot.id}><div className="td-class-marker"/><div className="td-class-content"><div className="td-class-time">{slot.time}</div><strong>{slot.courseCode || "Class"}{slot.courseTitle ? ` · ${slot.courseTitle}` : ""}</strong><p>{[slot.room && `Room ${slot.room}`, slot.intake && `Intake ${slot.intake}`, slot.section && `Sec ${slot.section}`].filter(Boolean).join(" · ") || "Scheduled class"}</p></div><span className="td-slot-status" data-status={slot.status}>{slot.status}</span></div>)}
+          <div className="td-routine-list" aria-busy={calendarPending || data.routine.status === "loading"}>
+            {calendarPending || data.routine.status === "loading" ? <Skeleton /> : data.routine.status === "error" ? <EmptyState icon={<AlertIcon />} title="Routine unavailable" text="Retry to load your saved timetable." /> : !data.routine.value ? <EmptyState icon={<CalendarIcon />} title="No saved routine" text="Set up your timetable to see today's classes." /> : !classes.length ? <EmptyState icon={<CheckIcon />} title="No classes scheduled" text="" /> : shownClasses.map(slot => <div className={`td-class-row ${slot.status === "In progress" ? "td-class-live" : ""}`} key={slot.id}><div className="td-class-marker"/><div className="td-class-content"><div className="td-class-time">{slot.time}</div><strong>{slot.courseCode || "Class"}{slot.courseTitle ? ` · ${slot.courseTitle}` : ""}</strong><p>{[slot.room && `Room ${slot.room}`, slot.intake && `Intake ${slot.intake}`, slot.section && `Sec ${slot.section}`].filter(Boolean).join(" · ") || "Scheduled class"}</p></div><span className="td-slot-status" data-status={slot.status}>{slot.status}</span></div>)}
           </div>
-          <DashboardPager page={activeClassPage} count={classPageCount} total={classes.length} size={classPageSize} label="classes" onChange={setClassPage} />
+          {!calendarPending && <DashboardPager page={activeClassPage} count={classPageCount} total={classes.length} size={classPageSize} label="classes" onChange={setClassPage} />}
         </section>
+        )}
       </div>
     </div>
       </div>
       {selectedScheduleItem && <DashboardCalendarDetailModal item={selectedScheduleItem} onClose={() => setSelectedScheduleItem(null)} />}
     </>
   );
+}
+
+function ExamPeriodBadge({ period }) {
+  return (
+    <div className="td-exam-period">
+      <span className="td-exam-period-dot" aria-hidden="true" />
+      <span><strong>{period.kind} exam period</strong> · Until {formatFriendlyDate(period.endDate)}</span>
+    </div>
+  );
+}
+
+function dutyHref(duty) {
+  return duty?.sessionId ? `/teacher/exam-duties?tab=list&session=${encodeURIComponent(duty.sessionId)}${duty.status === "Completed" ? "&progress=completed" : ""}` : "/teacher/exam-duties";
+}
+
+function dutyTitle(duty) {
+  if (duty.category === "reserved") return duty.course || "Reserved duty";
+  if (duty.category === "support") return duty.course || "Exam support duty";
+  return duty.course || "Invigilation duty";
+}
+
+function dutyDateLabel(duty, today, tomorrow) {
+  const relative = duty.date === today ? "Today" : duty.date === tomorrow ? "Tomorrow" : "";
+  return [relative,formatFriendlyDate(duty.date,{includeYear:true})].filter(Boolean).join(" · ");
+}
+
+function DutyAssignment({ duty }) {
+  const label = duty.assignment === "proxy" ? "Proxy duty" : duty.assignment === "exchange" ? "Exchanged duty" :
+    duty.assignment === "transfer" ? "Transferred duty" : duty.category === "reserved" ? "Reserved" : duty.category === "support" ? "Support" : "";
+  return label ? <span className="td-duty-assignment">{label}</span> : null;
+}
+
+function MobileNextDuty({ source, duty, today, tomorrow, onRetry }) {
+  const heading = duty?.status === "In progress" ? "Duty in progress" : "Next exam duty";
+  return (
+    <section className="td-next-duty" data-live={duty?.status === "In progress"} aria-label={heading} aria-busy={source.status === "loading"}>
+      <div className="td-next-duty-heading">
+        <span className="td-next-duty-icon"><CalendarIcon /></span>
+        <div className="min-w-0"><h2>{heading}</h2>{duty?.sessionLabel && <p>{duty.sessionLabel}</p>}</div>
+        <Link className="td-next-duty-link" to={dutyHref(duty)} aria-label="Open exam duty schedule">Duties <ArrowIcon /></Link>
+      </div>
+      {source.status === "loading" ? <div role="status" aria-label="Loading next exam duty" className="td-duty-skeleton"><span/><span/></div>
+      : source.status === "error" ? <div className="td-next-duty-empty" role="status"><strong>Duty schedule unavailable</strong><span>{source.message || "Check your connection and try again."}</span><button type="button" onClick={onRetry}>Retry</button></div>
+      : duty ? (
+        <Link className="td-next-duty-body" to={dutyHref(duty)} aria-label={`Open ${dutyTitle(duty)} on ${dutyDateLabel(duty,today,tomorrow)}`}>
+          <div className="td-next-duty-date">{dutyDateLabel(duty,today,tomorrow)}<DutyAssignment duty={duty}/></div>
+          <div className="td-next-duty-title">{dutyTitle(duty)}</div>
+          <div className="td-next-duty-meta">
+            <div><ClockIcon /><span><small>Time</small><strong>{duty.startTime} – {duty.endTime}</strong></span></div>
+            <div><RoomIcon /><span><small>Room</small><strong>{duty.room || "Not specified"}</strong></span></div>
+          </div>
+          {(duty.intake || duty.section) && <p className="td-next-duty-context">{[duty.intake && `Intake ${duty.intake}`,duty.section && `Section ${duty.section}`].filter(Boolean).join(" · ")}</p>}
+          {duty.conflictsCount > 0 && <p className="td-next-duty-overlap">Overlapping duty detected. Review your full duty schedule.</p>}
+        </Link>
+      ) : <div className="td-next-duty-empty"><strong>No upcoming duties</strong><span>Your assigned duties will appear here.</span></div>}
+    </section>
+  );
+}
+
+function DesktopDutyPanel({ source, duties, today, tomorrow, size, onRetry }) {
+  const [filter,setFilter] = useState("today");
+  const [page,setPage] = useState(0);
+  const rows = duties[filter] || [];
+  const pages = Math.max(1,Math.ceil(rows.length / size));
+  const activePage = Math.min(page,pages-1);
+  const shown = rows.slice(activePage*size,(activePage+1)*size);
+  useEffect(() => {setPage(0);},[today,size]);
+  const title = filter === "today" ? "Today's duties" : filter === "tomorrow" ? "Tomorrow's duties" : "Upcoming duties";
+  const empty = filter === "upcoming" ? "No remaining duties" : filter === "today" ? "No duties scheduled today" : "No duties scheduled tomorrow";
+  return (
+    <section className="td-panel td-section td-routine td-duty-panel" aria-label="Exam duties">
+      <SectionHeading icon={<CalendarIcon />} title={title} subtitle="Your assigned duties · Bangladesh time" to="/teacher/exam-duties" link="Full schedule" />
+      <div className="td-filter-row td-duty-filter">
+        <div className="td-segment" aria-label="Duty date filter">
+          {[["today","Today"],["tomorrow","Tomorrow"],["upcoming","Upcoming"]].map(([key,label]) => (
+            <button type="button" key={key} aria-pressed={filter===key} onClick={() => {setFilter(key);setPage(0);}}>
+              {label}{available(source) && <span className="td-duty-filter-count">{duties[key].length}</span>}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="td-routine-list" aria-busy={source.status === "loading"}>
+        {source.status === "loading" ? <Skeleton />
+          : source.status === "error" ? <div className="td-duty-error"><EmptyState icon={<AlertIcon />} title="Duty schedule unavailable" text={source.message || "Retry to load your assigned duties."}/><button className="td-text-link" type="button" onClick={onRetry}>Retry</button></div>
+          : !shown.length ? <EmptyState icon={<CheckIcon />} title={empty} text={filter === "today" && duties.tomorrow.length ? "Select Tomorrow to see your next scheduled duties." : ""}/>
+          : shown.map(duty => (
+            <Link key={`${duty.sessionId || ""}:${duty._id}`} to={dutyHref(duty)}
+              className="td-duty-row" data-status={duty.status}>
+              <span className="td-duty-marker" aria-hidden="true"/>
+              <span className="td-duty-main">
+                <span className="td-duty-row-date">{dutyDateLabel(duty,today,tomorrow)}</span>
+                <strong>{dutyTitle(duty)}</strong>
+                <span className="td-duty-row-time"><ClockIcon /> {duty.startTime} – {duty.endTime}</span>
+                <span className="td-duty-row-meta">{[duty.room && `Room ${duty.room}`,duty.intake && `Intake ${duty.intake}`,duty.section && `Sec ${duty.section}`].filter(Boolean).join(" · ") || "Room not specified"}</span>
+                <span className="td-duty-row-session">{duty.sessionLabel}<DutyAssignment duty={duty}/></span>
+              </span>
+              <span className="td-duty-status" data-status={duty.status}>{duty.status}</span>
+            </Link>
+          ))}
+      </div>
+      {available(source) && <DashboardPager page={activePage} count={pages} total={rows.length} size={size} label="duties" onChange={setPage}/>}
+    </section>
+  );
+}
+
+function RoomIcon() {
+  return <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 21h18M5 21V5l9-2v18M14 7h5v14M10 12v.01"/></svg>;
 }
 
 function UpcomingScheduleCard({
@@ -344,19 +532,21 @@ function MobileCountCard({ title, value, icon, accent = "violet" }) {
   );
 }
 
-function MobileActionButton({ title, icon, onClick, accent = "violet" }) {
+function MobileActionButton({ title, icon, onClick, accent = "violet", disabled = false }) {
   const accentMap = {
     violet: "bg-violet-600 hover:bg-violet-700",
     emerald: "bg-emerald-600 hover:bg-emerald-700",
     sky: "bg-sky-600 hover:bg-sky-700",
     indigo: "bg-indigo-600 hover:bg-indigo-700",
+    exam: "bg-amber-700 hover:bg-amber-800 dark:bg-amber-700 dark:hover:bg-amber-800",
   };
 
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`inline-flex min-h-24 flex-col items-center justify-center gap-2 rounded-3xl px-3 py-4 text-sm font-bold text-white shadow-sm transition ${accentMap[accent] || accentMap.violet}`}
+      disabled={disabled}
+      className={`inline-flex min-h-24 flex-col items-center justify-center gap-2 rounded-3xl px-3 py-4 text-sm font-bold text-white shadow-sm transition disabled:opacity-60 disabled:cursor-wait ${accentMap[accent] || accentMap.violet}`}
     >
       <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/15">{icon}</span>
       <span>{title}</span>

@@ -1,3 +1,4 @@
+import { LoadingPanel, buttonVariants, AnimatedNumber } from "../../components/ui/course-ui";
 import { useEffect, useMemo, useState } from "react";
 import Swal from "sweetalert2";
 import {
@@ -7,8 +8,7 @@ import {
 } from "../../services/obeService";
 
 const round2 = (value) => Math.round((Number(value) || 0) * 100) / 100;
-const inputClass =
-  "w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-indigo-500 dark:focus:ring-indigo-500/10";
+const inputClass = "mp-input";
 
 const toast = (icon, title) =>
   Swal.fire({
@@ -286,9 +286,7 @@ export default function ObeClpPanel({ courseId, onSaved }) {
 
   if (loading) {
     return (
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 text-sm text-slate-500 shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
-        Loading CLP mapping...
-      </div>
+      <LoadingPanel label="Loading CLP mapping…" rows={5} />
     );
   }
 
@@ -296,8 +294,8 @@ export default function ObeClpPanel({ courseId, onSaved }) {
   const savedItems = data?.items || [];
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <div className="space-y-4">
+      <section className="mp-card">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <div>
             <h3 className="text-lg font-black text-slate-900 dark:text-white">Continuous Lab Performance (CLP)</h3>
@@ -309,14 +307,14 @@ export default function ObeClpPanel({ courseId, onSaved }) {
             <button
               type="button"
               onClick={resetRecommended}
-              className="rounded-xl border border-slate-200 px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              className={buttonVariants({variant:"secondary"})}
             >
               Reset to 5 CLPs
             </button>
             <button
               type="button"
               onClick={addItem}
-              className="rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300"
+              className={buttonVariants({variant:"secondary"})}
             >
               + Add CLP
             </button>
@@ -345,13 +343,13 @@ export default function ObeClpPanel({ courseId, onSaved }) {
                 ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300"
                 : "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
             ].join(" ")}>
-              CLP Total: {totalMarks} / 25
+              CLP Total: <AnimatedNumber value={totalMarks} decimals={2} /> / 25
             </span>
             <button
               type="button"
               onClick={saveSetup}
               disabled={savingSetup}
-              className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-60"
+              className={buttonVariants({variant:"default"})}
             >
               {savingSetup ? "Saving..." : "Save CLP Setup"}
             </button>
@@ -447,7 +445,7 @@ export default function ObeClpPanel({ courseId, onSaved }) {
         </div>
       </section>
 
-      <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <section className="mp-card">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h3 className="text-lg font-black text-slate-900 dark:text-white">CLP Marksheet</h3>
@@ -459,7 +457,7 @@ export default function ObeClpPanel({ courseId, onSaved }) {
             type="button"
             onClick={saveManualMarks}
             disabled={savingMarks || !savedItems.length}
-            className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-60"
+            className={buttonVariants({variant:"default"})}
           >
             {savingMarks ? "Saving..." : "Save CLP Marks"}
           </button>

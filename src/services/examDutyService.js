@@ -10,3 +10,6 @@ export const deleteExamDutySession = async (id, confirm) => (await api.delete(`/
 
 export const applyExamDutyChange = async (id, payload) => (await api.post(`/exam-duties/sessions/${id}/changes`, payload)).data;
 export const revertExamDutyChange = async (id, changeId) => (await api.delete(`/exam-duties/sessions/${id}/changes/${changeId}`)).data;
+
+// Lightweight read-only feed of the effective current/future duty schedule.
+export const getDashboardExamDuties = async () => (await api.get('/exam-duties/dashboard', {params:{_:Date.now()}})).data;
