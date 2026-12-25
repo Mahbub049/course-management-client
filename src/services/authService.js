@@ -58,7 +58,7 @@ export const changePasswordRequest = async (currentPassword, newPassword) => {
   const res = await api.post("/auth/change-password", {
     oldPassword: currentPassword,
     newPassword,
-  });
+  }, { skipAuthRedirect: true });
 
   return res.data;
 };

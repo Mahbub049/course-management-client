@@ -1,0 +1,50 @@
+.student-roster { --sr-line:#dfe5ef; --sr-muted:#64748b; --sr-surface:#fff; --sr-hover:#f5f7fc; }
+.dark .student-roster { --sr-line:#29354a; --sr-muted:#a2b1c7; --sr-surface:#101827; --sr-hover:#182235; }
+.student-roster-header { border-radius:16px; }
+.student-roster-header > div { padding:14px 18px; }
+.student-roster-title { display:flex; align-items:center; gap:12px; }
+.student-roster-title h3 { font-size:18px; font-weight:700; letter-spacing:-.025em; line-height:1.35; }
+.student-roster-title p { margin-top:3px; color:var(--sr-muted); font-size:12px; line-height:1.5; }
+.student-roster-icon { display:grid; place-items:center; flex-shrink:0; width:40px; height:40px; border-radius:12px; color:#6d4be6; background:#eeeafe; }
+.dark .student-roster-icon { color:#c4b5fd; background:#2e254c; }
+.student-roster-actions { align-items:center; }
+.student-tool { min-height:36px; color:inherit; background:var(--sr-surface); border:1px solid var(--sr-line); border-radius:10px!important; }
+.student-tool:hover { background:var(--sr-hover); border-color:#9d8cea; }
+.student-tool-warn { color:#925315; }
+.dark .student-tool-warn { color:#f2c17c; }
+.student-tool-danger { color:#be3654; }
+.dark .student-tool-danger { color:#fda4af; }
+.student-roster-table table { border-collapse:collapse; }
+.student-roster-table th { white-space:nowrap; font-size:10.5px; letter-spacing:.04em; padding-block:10px; }
+.student-roster-table td { padding:9px 14px; font-size:12.5px; vertical-align:middle; }
+.student-roster-table .student-id { font-variant-numeric:tabular-nums; white-space:nowrap; }
+.student-roster-table .student-name { font-weight:600; }
+.student-roster-table .student-email { overflow-wrap:anywhere; color:var(--sr-muted); }
+.student-roster-table .student-row-actions { white-space:nowrap; }
+.student-roster-table .student-row-actions button { height:32px; border-radius:8px; padding-block:4px; }
+.student-account-status { display:inline-flex; align-items:center; gap:6px; border-radius:999px; border:1px solid var(--sr-line); background:var(--sr-hover); color:var(--sr-muted); padding:4px 8px; font-size:10.5px; font-weight:600; white-space:normal; line-height:1.25; }
+.student-account-dot { height:6px; width:6px; border-radius:50%; background:#94a3b8; flex-shrink:0; }
+.student-account-status[data-state=ready] { color:#087d62; background:#e9f9f2; border-color:#bee8d9; }
+.student-account-status[data-state=ready] .student-account-dot { background:#10a579; }
+.student-account-status[data-state=roll_setup],.student-account-status[data-state=legacy_setup] { color:#965500; background:#fffaeb; border-color:#f0d6a4; }
+.student-account-status[data-state=roll_setup] .student-account-dot,.student-account-status[data-state=legacy_setup] .student-account-dot { background:#e2a134; }
+.dark .student-account-status[data-state=ready] { color:#8be3c3; background:#143429; border-color:#285244; }
+.dark .student-account-status[data-state=roll_setup],.dark .student-account-status[data-state=legacy_setup] { color:#ffd49a; background:#392b1a; border-color:#654a2a; }
+@media (max-width:767px) {
+  .student-roster-header > div { padding:12px; }
+  .student-roster-title { gap:9px; align-items:flex-start; }
+  .student-roster-title h3 { font-size:16px; }
+  .student-roster-title p { font-size:11px; }
+  .student-roster-table { border:0; overflow:visible; }
+  .student-roster-table table,.student-roster-table tbody { display:block; width:100%; }
+  .student-roster-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .student-roster-table tr { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 10px; border:1px solid var(--sr-line)!important; border-radius:12px; padding:12px; margin-bottom:8px; background:var(--sr-surface); }
+  .student-roster-table td { display:block; padding:0!important; min-width:0; }
+  .student-roster-table .student-name { grid-column:1; grid-row:1; font-size:13px; }
+  .student-roster-table .student-id { grid-column:1; grid-row:2; color:var(--sr-muted); font-size:11px; }
+  .student-roster-table .student-email { grid-column:1/-1; grid-row:3; font-size:11px; }
+  .student-roster-table .student-status { grid-column:2; grid-row:1/3; align-self:center; max-width:135px; }
+  .student-roster-table .student-row-actions { grid-column:1/-1; grid-row:4; border-top:1px solid var(--sr-line); padding-top:9px!important; margin-top:4px; }
+  .student-roster-table .student-row-actions > div { width:100%; justify-content:flex-start; }
+  .student-roster-table .student-row-actions button { flex:1 0 auto; justify-content:center; }
+}

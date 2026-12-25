@@ -1,4 +1,4 @@
-import { NavLink, Outlet, useNavigate, useLocation } from "react-router-dom";
+import { NavLink, Outlet, Navigate, useNavigate, useLocation } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
 import { useTheme } from "../context/ThemeContext";
 import { clearAuthData, getAuthItem } from "../utils/authStorage";
@@ -147,6 +147,10 @@ const [userName, setUserName] = useState(() => getAuthItem("marksPortalName") ||
     else navigate(role === "student" ? "/student/dashboard" : "/teacher/dashboard", { replace: true });
   };
 
+
+  if (getAuthItem("marksPortalRole") === "student" && getAuthItem("marksPortalPasswordSetupRequired") === "true") {
+    return <Navigate to="/set-password" replace />;
+  }
 
   return (
     <div className="h-screen overflow-hidden bg-slate-100 text-slate-900 transition-colors duration-300 dark:bg-[#020617] dark:text-slate-100">

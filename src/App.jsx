@@ -6,6 +6,7 @@ import LoginPage from './pages/LoginPage.jsx';
 import StudentDashboard from './pages/StudentDashboard.jsx';
 import TeacherDashboard from './pages/TeacherDashboard';
 import ChangePasswordPage from './pages/ChangePasswordPage.jsx';
+import StudentPasswordSetupPage from './pages/StudentPasswordSetupPage.jsx';
 import TeacherCoursePage from './pages/TeacherCoursePage.jsx';
 import StudentCoursePage from './pages/StudentCoursePage.jsx';
 import StudentComplaintsPage from './pages/StudentComplaintsPage.jsx';
@@ -42,6 +43,7 @@ function App() {
       <Routes>
       {/* Public route */}
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/set-password" element={<StudentPasswordSetupPage />} />
 
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/routine-reference" element={<PublicRoutineReferencePage />} />

@@ -24,14 +24,14 @@ export const deleteStudentFromCourseRequest = async (courseId, enrollmentId) => 
   return res.data;
 };
 
-// ✅ Regenerate password (by studentId)
+// Reset password to student roll (by studentId)
 export const resetStudentPasswordRequest = async (courseId, studentId) => {
   const res = await api.post(`/courses/${courseId}/students/${studentId}/reset-password`);
   return res.data;
 };
 
 export const resetAllStudentPasswordsRequest = async (courseId) => {
-  const res = await api.post(`/courses/${courseId}/students/reset-password-all`);
+  const res = await api.post(`/courses/${courseId}/students/reset-password-all`, { confirm: true });
   return res.data;
 };
 

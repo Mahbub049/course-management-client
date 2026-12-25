@@ -2,6 +2,7 @@
 import * as XLSX from "xlsx";
 import { useEffect, useMemo, useState } from "react";
 import Swal from "sweetalert2";
+import "./TabStudents.css";
 import {
   addStudentToCourseRequest,
   bulkAddStudentsToCourseRequest,
@@ -238,13 +239,13 @@ export default function TabStudents({ courseId }) {
           roll: data.student.roll,
           name: data.student.name,
           email: data.student.email,
-          temporaryPassword: data.temporaryPassword || null,
+          passwordState: data.passwordState,
         },
       ]);
 
       setLastAddedInfo({
         roll: data.student.roll,
-        password: data.temporaryPassword,
+        passwordState: data.passwordState,
         note: data.note,
       });
 
@@ -676,6 +677,7 @@ export default function TabStudents({ courseId }) {
                 roll: updated.roll,
                 name: updated.name,
                 email: updated.email,
+                passwordState: result.passwordState || item.passwordState,
               }
             : item
         )
@@ -792,97 +794,49 @@ export default function TabStudents({ courseId }) {
     }
   };
 
-  const handleRegenerate = async (studentId, enrollmentId) => {
+  const handleResetPassword = async (student) => {
+    const result = await Swal.fire({
+      icon: "warning",
+      title: "Reset student password?",
+      text: `${student.name} (${student.roll}) will use their roll number to sign in and must choose a new password. This affects their shared account across all courses and signs out previous sessions. Verify their identity first.`,
+      showCancelButton: true,
+      confirmButtonText: "Reset password",
+      cancelButtonText: "Cancel",
+      confirmButtonColor: "#6851df",
+    });
+    if (!result.isConfirmed) return;
     try {
-      setRegenLoadingId(enrollmentId);
-      const data = await resetStudentPasswordRequest(courseId, studentId);
-
-      setStudents((prev) =>
-        prev.map((s) =>
-          s.enrollmentId === enrollmentId
-            ? { ...s, temporaryPassword: data.temporaryPassword }
-            : s
-        )
-      );
-
-      await Swal.fire({
-        icon: "success",
-        title: "Password regenerated",
-        text: "Temporary password updated successfully.",
-        timer: 1300,
-        showConfirmButton: false,
-      });
+      setRegenLoadingId(student.enrollmentId);
+      const data = await resetStudentPasswordRequest(courseId, student.id);
+      setStudents(prev => prev.map(s => s.enrollmentId === student.enrollmentId
+        ? {...s, passwordState: data.passwordState || "roll_setup", temporaryPassword: null} : s));
+      await Swal.fire({ icon: "success", title: "Password reset",
+        text: "The initial password is now the student's roll number. A change is required on next login.", timer: 2200, showConfirmButton: false });
     } catch (err) {
-      console.error(err);
-      await Swal.fire({
-        icon: "error",
-        title: "Failed",
-        text: err?.response?.data?.message || "Failed to regenerate password",
-      });
-    } finally {
-      setRegenLoadingId(null);
-    }
+      await Swal.fire({ icon: "error", title: "Reset failed", text: err?.response?.data?.message || "Could not reset password." });
+    } finally { setRegenLoadingId(null); }
   };
 
-  const handleRegenerateAll = async () => {
-    if (students.length === 0) {
-      await Swal.fire({
-        icon: "info",
-        title: "No students",
-        text: "There are no students to regenerate passwords for.",
-      });
-      return;
-    }
-
+  const handleResetAll = async () => {
+    if (!students.length) return;
     const result = await Swal.fire({
-      title: "Regenerate all passwords?",
-      html: `
-        <div style="text-align:left">
-          <p>This will generate new temporary passwords for <b>${students.length}</b> students.</p>
-          <p style="margin-top:10px">Previous temporary passwords shown in this table will be replaced.</p>
-        </div>
-      `,
-      icon: "warning",
-      showCancelButton: true,
-      confirmButtonText: "Regenerate All",
-      cancelButtonText: "Cancel",
-      confirmButtonColor: "#4f46e5",
+      title: "Reset every student password?",
+      text: `This resets all ${students.length} shared accounts to their roll numbers, invalidates previous sessions and requires a new personal password. Use only when necessary and verify identities.`,
+      icon: "warning", showCancelButton: true, confirmButtonText: "Reset all passwords",
+      cancelButtonText: "Cancel", confirmButtonColor: "#b45309",
     });
-
     if (!result.isConfirmed) return;
-
     try {
       setRegenAllLoading(true);
-
       const data = await resetAllStudentPasswordsRequest(courseId);
-      const updatedMap = new Map(
-        (data.students || []).map((item) => [String(item.enrollmentId), item.temporaryPassword])
-      );
-
-      setStudents((prev) =>
-        prev.map((s) => ({
-          ...s,
-          temporaryPassword: updatedMap.get(String(s.enrollmentId)) ?? s.temporaryPassword,
-        }))
-      );
-
-      await Swal.fire({
-        icon: "success",
-        title: "Passwords regenerated",
-        text: `${data.totalUpdated || 0} student passwords updated successfully.`,
-        timer: 1500,
-        showConfirmButton: false,
-      });
+      const ids = new Set((data.students || []).map(row => String(row.enrollmentId)));
+      setStudents(prev => prev.map(s => ids.has(String(s.enrollmentId)) ? {...s, passwordState:"roll_setup", temporaryPassword:null} : s));
+      await Swal.fire({ icon: data.totalFailed ? "warning" : "success",
+        title: data.totalFailed ? "Some resets failed" : "Passwords reset",
+        text: `${data.totalUpdated || 0} reset successfully.${data.totalFailed ? ` ${data.totalFailed} failed; refresh and retry individually.` : " Students must set personal passwords on next login."}` });
     } catch (err) {
-      console.error(err);
-      await Swal.fire({
-        icon: "error",
-        title: "Failed",
-        text: err?.response?.data?.message || "Failed to regenerate all passwords",
-      });
-    } finally {
-      setRegenAllLoading(false);
-    }
+      await Swal.fire({icon:"error",title:"Reset failed",text:err?.response?.data?.message || "Could not reset passwords."});
+    } finally { setRegenAllLoading(false); }
   };
 
   const handleExportExcel = async () => {
@@ -973,25 +927,18 @@ export default function TabStudents({ courseId }) {
     });
   }, [students, query]);
 
+  const setupRequired = students.filter(s => ["roll_setup", "legacy_setup"].includes(s.passwordState)).length;
+
   return (
-    <div className="space-y-6">
-      <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <div className="student-roster space-y-4">
+      <div className="student-roster-header overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="bg-gradient-to-r from-slate-50 via-white to-indigo-50/70 px-6 py-5 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/40">
           <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
             <div>
-              <div className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                <UsersIcon />
-                Students
-              </div>
-
-              <h3 className="mt-3 text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                Manage Enrollments
-              </h3>
-
-              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                Add students individually or in bulk, regenerate temporary passwords,
-                export lists, and manage enrollments from one place.
-              </p>
+              <div className="student-roster-title"><span className="student-roster-icon"><UsersIcon /></span><div>
+                <h3>Manage enrollments</h3>
+                <p>New accounts use their roll number and must set a personal password.</p>
+              </div></div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -1005,8 +952,8 @@ export default function TabStudents({ courseId }) {
                 {addToolsOpen ? "Hide Add Options" : "Add Students"}
                 <AddOptionsChevron open={addToolsOpen} />
               </button>
-              <StatPill label="Total" value={students.length} />
-              <StatPill label="Visible" value={filteredStudents.length} />
+              <StatPill label="Enrolled" value={students.length} />
+              <StatPill label="Setup required" value={setupRequired} />
             </div>
           </div>
 
@@ -1214,7 +1161,7 @@ export default function TabStudents({ courseId }) {
                           Status
                         </th>
                         <th className="px-3 py-2 text-left font-semibold text-slate-600 dark:text-slate-300">
-                          Temp Password
+                          Password setup
                         </th>
                         <th className="px-3 py-2 text-left font-semibold text-slate-600 dark:text-slate-300">
                           Note
@@ -1250,11 +1197,7 @@ export default function TabStudents({ courseId }) {
                             </span>
                           </td>
                           <td className="px-3 py-2">
-                            {r.temporaryPassword ? (
-                              <PasswordChip value={r.temporaryPassword} />
-                            ) : (
-                              <span className="text-slate-400 dark:text-slate-500">—</span>
-                            )}
+                            <AccountStatus state={r.passwordState} />
                           </td>
                           <td className="px-3 py-2 text-slate-600 dark:text-slate-400">
                             {r.note}
@@ -1358,12 +1301,9 @@ export default function TabStudents({ courseId }) {
                   Roll: <span className="font-semibold">{lastAddedInfo.roll}</span>
                 </div>
 
-                {lastAddedInfo.password ? (
+                {lastAddedInfo.passwordState === "roll_setup" ? (
                   <div className="mt-2 text-slate-700 dark:text-slate-300">
-                    Temporary password: <PasswordChip value={lastAddedInfo.password} />{" "}
-                    <span className="text-xs text-slate-500 dark:text-slate-400">
-                      (share with student)
-                    </span>
+                    <AccountStatus state="roll_setup" /> <span className="text-xs">Initial password is the roll number.</span>
                   </div>
                 ) : (
                   <div className="mt-2 text-slate-600 dark:text-slate-400">
@@ -1377,8 +1317,8 @@ export default function TabStudents({ courseId }) {
         </div>
       )}
 
-      <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-col gap-4 border-b border-slate-100 px-6 py-4 xl:flex-row xl:items-center xl:justify-between dark:border-slate-800">
+      <div className="student-roster-panel overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-col gap-4 border-b border-slate-100 px-4 py-3 xl:flex-row xl:items-center xl:justify-between dark:border-slate-800">
           <div>
             <h4 className="text-base font-semibold text-slate-900 dark:text-slate-100">
               Enrolled Students
@@ -1402,7 +1342,7 @@ export default function TabStudents({ courseId }) {
               />
             </div>
 
-            <div className="flex flex-wrap gap-2">
+            <div className="student-roster-actions flex flex-wrap gap-2">
               {/* <button
                 onClick={handleSendEmails}
                 disabled={emailLoading}
@@ -1422,7 +1362,7 @@ export default function TabStudents({ courseId }) {
               <button
                 type="button"
                 onClick={openCopyStudentsModal}
-                className="inline-flex items-center gap-2 rounded-2xl bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-700"
+                className="inline-flex items-center gap-2 rounded-2xl student-tool px-3 py-2 text-sm font-semibold transition"
                 title="Enroll the same students from one of your other courses"
               >
                 <CopyUsersIcon />
@@ -1430,25 +1370,25 @@ export default function TabStudents({ courseId }) {
               </button>
 
               <button
-                onClick={handleRegenerateAll}
+                onClick={handleResetAll}
                 disabled={regenAllLoading || students.length === 0}
-                className="inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-60"
-                title="Regenerate temporary passwords for all students"
+                className="inline-flex items-center gap-2 rounded-2xl student-tool student-tool-warn px-3 py-2 text-sm font-semibold transition disabled:opacity-60"
+                title="Reset all passwords to roll numbers"
               >
                 {regenAllLoading ? (
                   <>
-                    <SpinnerIcon /> Regenerating...
+                    <SpinnerIcon /> Resetting…
                   </>
                 ) : (
                   <>
-                    <RefreshIcon /> Regenerate All
+                    <RefreshIcon /> Reset All
                   </>
                 )}
               </button>
 
               <button
                 onClick={handleExportExcel}
-                className="inline-flex items-center gap-2 rounded-2xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700"
+                className="inline-flex items-center gap-2 rounded-2xl student-tool px-3 py-2 text-sm font-semibold transition"
               >
                 <DownloadIcon />
                 Export Excel
@@ -1457,7 +1397,7 @@ export default function TabStudents({ courseId }) {
               <button
                 onClick={handleRemoveAllStudents}
                 disabled={removingAll || students.length === 0}
-                className="inline-flex items-center gap-2 rounded-2xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-rose-700 disabled:opacity-60"
+                className="inline-flex items-center gap-2 rounded-2xl student-tool student-tool-danger px-3 py-2 text-sm font-semibold transition disabled:opacity-60"
                 title="Remove all students from this course"
               >
                 {removingAll ? (
@@ -1474,7 +1414,7 @@ export default function TabStudents({ courseId }) {
           </div>
         </div>
 
-        <div className="p-6">
+        <div className="p-3 sm:p-4">
           {loadingStudents ? (
             <div className="grid gap-3">
               <SkeletonRow />
@@ -1494,7 +1434,7 @@ export default function TabStudents({ courseId }) {
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-700">
+            <div className="student-roster-table overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
               <table className="min-w-full text-sm">
                 <thead className="bg-slate-50 dark:bg-slate-800">
                   <tr className="border-b border-slate-200 dark:border-slate-700">
@@ -1508,7 +1448,7 @@ export default function TabStudents({ courseId }) {
                       Email
                     </th>
                     <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
-                      Password
+                      Account status
                     </th>
                     <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
                       Actions
@@ -1522,23 +1462,17 @@ export default function TabStudents({ courseId }) {
                       key={s.enrollmentId}
                       className="transition hover:bg-slate-50 dark:hover:bg-slate-800/60"
                     >
-                      <td className="px-4 py-3 font-semibold text-slate-900 dark:text-slate-100">
+                      <td data-label="Student ID" className="student-id px-4 py-3 font-semibold text-slate-900 dark:text-slate-100">
                         {s.roll}
                       </td>
-                      <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
+                      <td data-label="Name" className="student-name px-4 py-3 text-slate-700 dark:text-slate-300">
                         {s.name}
                       </td>
-                      <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
+                      <td data-label="Email" className="student-email px-4 py-3 text-slate-700 dark:text-slate-300">
                         {s.email || "—"}
                       </td>
-                      <td className="px-4 py-3">
-                        {s.temporaryPassword ? (
-                          <PasswordChip value={s.temporaryPassword} />
-                        ) : (
-                          <span className="text-slate-400 dark:text-slate-500">—</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-right">
+                      <td data-label="Account status" className="student-status px-4 py-3"><AccountStatus state={s.passwordState} /></td>
+                      <td className="student-row-actions px-4 py-3 text-right">
                         <div className="inline-flex flex-wrap justify-end gap-2">
                           <button
                             type="button"
@@ -1551,8 +1485,8 @@ export default function TabStudents({ courseId }) {
                           </button>
 
                           <button
-                            onClick={() => handleRegenerate(s.id, s.enrollmentId)}
-                            disabled={regenLoadingId === s.enrollmentId}
+                            onClick={() => handleResetPassword(s)}
+                            disabled={regenLoadingId !== null || regenAllLoading}
                             className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-50 disabled:opacity-60 dark:border-indigo-500/20 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-indigo-500/10"
                           >
                             {regenLoadingId === s.enrollmentId ? (
@@ -1561,7 +1495,7 @@ export default function TabStudents({ courseId }) {
                               </>
                             ) : (
                               <>
-                                <RefreshIcon /> Regenerate
+                                <RefreshIcon /> Reset password
                               </>
                             )}
                           </button>
@@ -1581,7 +1515,7 @@ export default function TabStudents({ courseId }) {
               </table>
 
               <p className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400">
-                Password column shows the latest temporary password if one has been generated.
+                Personal passwords are never displayed. Resetting an account affects every course in which that student is enrolled.
               </p>
             </div>
           )}
@@ -2086,12 +2020,11 @@ function PreviewChip({ tone = "success", label, value }) {
   );
 }
 
-function PasswordChip({ value }) {
-  return (
-    <span className="inline-flex items-center rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
-      <code className="font-mono">{value}</code>
-    </span>
-  );
+function AccountStatus({ state }) {
+  const labels = { roll_setup: "Roll password · setup required", legacy_setup: "Password change required", ready: "Personal password" };
+  return <span className="student-account-status" data-state={state || "unknown"}>
+    <span className="student-account-dot" aria-hidden="true" />{labels[state] || "Not available"}
+  </span>;
 }
 
 function SkeletonRow() {

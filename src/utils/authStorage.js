@@ -1,5 +1,6 @@
 const AUTH_KEYS = [
   "marksPortalToken",
+  "marksPortalPasswordSetupRequired",
   "marksPortalRole",
   "marksPortalName",
   "marksPortalEmail",
@@ -48,6 +49,7 @@ export function saveAuthData(data, rememberMe) {
 
   storage.setItem("marksPortalToken", data.token);
   storage.setItem("marksPortalRole", data.role);
+  if (data.role === "student" && data.firstLogin === true) storage.setItem("marksPortalPasswordSetupRequired", "true");
 
   if (data.name) {
     storage.setItem("marksPortalName", data.name);

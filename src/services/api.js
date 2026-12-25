@@ -2,6 +2,7 @@ import axios from "axios";
 import {
   clearAuthData,
   getAuthItem,
+  setAuthItem,
 } from "../utils/authStorage";
 
 const DEPLOYED_API_BASE_URL =
@@ -244,6 +245,11 @@ api.interceptors.response.use(
 
     releaseButtonPending(config.__marksPortalActionButton);
 
+    if (error?.response?.data?.code === "PASSWORD_CHANGE_REQUIRED" &&
+        getAuthItem("marksPortalRole") === "student" && typeof window !== "undefined") {
+      setAuthItem("marksPortalPasswordSetupRequired", "true");
+      if (window.location.pathname !== "/set-password") window.location.replace("/set-password");
+    }
     if (Number(error?.response?.status || 0) === 401) {
       redirectExpiredSession(config);
     }

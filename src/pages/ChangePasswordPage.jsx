@@ -185,8 +185,8 @@ function ChangePasswordPage() {
       return;
     }
 
-    if (newPassword.length < 6) {
-      setError("New password should be at least 6 characters long.");
+    if (newPassword.length < (getAuthItem("marksPortalRole") === "student" ? 8 : 6)) {
+      setError("Choose at least 8 characters for students or 6 for teachers.");
       return;
     }
 
@@ -197,7 +197,8 @@ function ChangePasswordPage() {
 
     try {
       setLoading(true);
-      await changePasswordRequest(currentPassword, newPassword);
+      const result = await changePasswordRequest(currentPassword, newPassword);
+      if (result.token) setAuthItem("marksPortalToken", result.token);
 
       setSuccess("Password changed successfully.");
       setCurrentPassword("");
@@ -508,7 +509,7 @@ function ChangePasswordPage() {
             <Field label="Current Password">
               <PasswordInput value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} autoComplete="current-password" required />
             </Field>
-            <Field label="New Password" hint="Minimum 6 characters.">
+            <Field label="New Password" hint={getAuthItem("marksPortalRole") === "student" ? "Minimum 8 characters." : "Minimum 6 characters."}>
               <PasswordInput value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password" required />
             </Field>
             <Field label="Confirm New Password">

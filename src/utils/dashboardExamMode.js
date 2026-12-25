@@ -37,6 +37,7 @@ export function parseExamPeriodRange(text, academicYear) {
   let startYear = first.year ?? last.year ?? fallbackYear, endYear = last.year ?? first.year ?? fallbackYear;
   if (!first.year && last.year && startMonth > endMonth) startYear -= 1;
   else if (!last.year && first.year && endMonth < startMonth) endYear += 1;
+  else if (!first.year && !last.year && fallbackYear && startMonth > endMonth) endYear += 1;
   const startDate = validIso(startYear,startMonth,first.day);
   const endDate = validIso(endYear,endMonth,last.day);
   return startDate && endDate && startDate <= endDate ? {startDate,endDate} : null;
@@ -101,4 +102,79 @@ export function getDashboardDuties(rows, clock) {
   const tomorrow = ordered.filter(row => row.date === isoTomorrow(clock.date));
   const upcoming = ordered.filter(row => row.status !== 'Completed');
   return {today,tomorrow,upcoming,next:upcoming[0] || null};
+}
+
+// The dashboard treats official calendar dates as evidence, rather than relying
+// on the recurring routine after exams. Personal events do not alter the phase.
+function lifecycleKind(event) {
+  const title = String(event.title || "").toLowerCase().replace(/[-–—]/g," ").replace(/\s+/g," ").trim();
+  const category = String(event.category || event.type || "").toLowerCase();
+  if (/\b(?:semester|term)\s+(?:break|vacation|recess)\b|\binter\s*semester\s+(?:break|vacation)\b/.test(title)) return "break";
+  if (/\b(?:preparatory|preparation|study)\s+(?:leave|break|period)\b/.test(title)) return "preparation";
+  if (/\b(?:class(?:es)?|instruction|teaching)\b/.test(title) &&
+      !/\b(?:test|quiz|attendance|routine|schedule|registration|add|drop|deadline|report|evaluation)\b/.test(title)) {
+    if (/\b(?:end|ends|ending|last|conclusion|close|closing|completion)\b/.test(title)) return "class_end";
+    if (/\b(?:commence|commences|commencement|start|starts|starting|begin|begins|beginning|resumption|resume|resumes|reopen|reopens|opening|first)\b/.test(title)) return "class_start";
+    if (category === "class" && /\b(?:class(?:es)?|teaching|instruction)\s*(?:period|days)?$/.test(title)) return "class_period";
+  }
+  const exam = getExamPeriodKind(event);
+  if (exam) return exam === "Final" ? "final" : exam === "Supplementary Final" ? "supplementary_final" : "exam";
+  if (/\b(?:result|results|grades?)\b/.test(title) &&
+      /\b(?:publish|publishes|published|publication|release|announcement|announce|declared|declaration)\b/.test(title) &&
+      !/\b(?:mid|midterm|supplementary|deadline|submission)\b/.test(title)) return "result";
+  if (/\b(?:grade\s*sheet|grade\s+sheet|marks?\s*(?:entry|submission|sheet)|final\s+grade|result\s+(?:submission|processing))\b/.test(title) &&
+      /\b(?:deadline|submission|submit|entry|processing|last date)\b/.test(title)) return "grading";
+  if (category === "holiday" || /\b(?:holiday|university closed|closure|vacation)\b/.test(title)) return "holiday";
+  if (/\b(?:class(?:es)? suspended|no classes|class suspension)\b/.test(title)) return "holiday";
+  return null;
+}
+
+export function getAcademicDashboardPhase(calendar, date) {
+  if (!calendar || calendar.published === false || !date) return { mode: "unknown", title: "Calendar not available" };
+  const collect = events => (Array.isArray(events) ? events : []).flatMap(event => {
+    const kind = lifecycleKind(event), range = kind && parseExamPeriodRange(event.dateText, calendar.academicYear);
+    return range ? [{...range, kind, title: event.title}] : [];
+  });
+  const detailed = collect(calendar.events);
+  const detailedKinds = new Set(detailed.map(row => row.kind));
+  const periods = [...detailed, ...collect(calendar.summaries).filter(row => !detailedKinds.has(row.kind))];
+  const sorted = rows => [...rows].sort((a,b)=>a.startDate.localeCompare(b.startDate));
+  const isActive = row => row.startDate <= date && date <= row.endDate;
+  const active = kind => sorted(periods.filter(row => row.kind === kind && isActive(row))).at(-1);
+  const nextStart = sorted(periods.filter(row => ["class_start","class_period"].includes(row.kind) && row.startDate > date))[0] || null;
+  const latestStart = sorted(periods.filter(row => ["class_start","class_period"].includes(row.kind) && row.startDate <= date)).at(-1);
+  const holiday = active("holiday") || null;
+  const exam = getActiveExamPeriod(calendar,date);
+  if (exam) return {mode:"exam",title:`${exam.kind} exam period`,exam,holiday};
+  const semesterBreak = active("break");
+  if (semesterBreak) return {mode:"break", title:"Semester break", period:semesterBreak, nextStart, holiday};
+  const prep = active("preparation");
+  if (prep) return {mode:"preparation", title:"Preparatory leave", period:prep,nextStart,holiday};
+
+  // After a regular final ends, never reuse the expired teaching routine.
+  // Only a later explicit commencement/resumption may restore teaching.
+  const finalEnd = sorted(periods.filter(row => row.kind === "final" && row.endDate < date)).at(-1);
+  if (finalEnd && (!latestStart || latestStart.startDate <= finalEnd.endDate)) {
+    const lastResult = sorted(periods.filter(row => row.kind === "result" && row.startDate >= finalEnd.endDate)).at(-1);
+    const grading = sorted(periods.filter(row => row.kind === "grading" && row.endDate >= finalEnd.endDate && row.endDate >= date))[0] || null;
+    const resultsPublishedByCalendar = lastResult && lastResult.endDate < date;
+    // A passed scheduled publication date is not proof results were published.
+    if (resultsPublishedByCalendar && !grading) return {mode:"between",title:"Between semesters",finalEnd,nextStart,holiday,result:lastResult};
+    return {mode:"closeout",title:"Semester closeout",finalEnd,nextStart,holiday,deadline:grading,result:lastResult || null};
+  }
+
+  const endedClasses = sorted(periods.filter(row => row.kind === "class_end" && row.endDate < date)).at(-1);
+  if (endedClasses && (!latestStart || latestStart.startDate <= endedClasses.endDate)) {
+    const nextExam = sorted(periods.filter(row => ["final","exam","supplementary_final"].includes(row.kind) && row.startDate > date))[0];
+    return {mode:"preparation", title:"Teaching period ended",period:endedClasses,nextStart,nextExam,holiday};
+  }
+
+  if (!latestStart && nextStart) return {mode:"between",title:"Before classes commence",nextStart,holiday};
+  if (holiday) return {mode:"holiday", title:"University holiday",period:holiday,nextStart,holiday};
+  // A published calendar with a defined academic progression supports normal
+  // routine when no official non-teaching interval applies.
+  if (!periods.some(row=>["class_start","class_period","class_end","exam","final","supplementary_final"].includes(row.kind))) {
+    return {mode:"unknown",title:"Teaching dates not confirmed",nextStart};
+  }
+  return {mode:"teaching",title:"Teaching period",nextStart};
 }

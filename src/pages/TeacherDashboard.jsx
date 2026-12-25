@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Dialog, DialogBackdrop, DialogPanel, DialogTitle } from "@headlessui/react";
-import { fetchTeacherCourses } from "../services/courseService";
+import { fetchTeacherCourses, fetchMarkEntryProgress } from "../services/courseService";
 import { fetchTeacherComplaints } from "../services/complaintService";
 import { getMyRoutine, getTeacherCounsellingBookings } from "../services/routineService";
 import { getAuthItem } from "../utils/authStorage";
 import { academicCalendarService } from "../services/academicCalendarService";
 import { getDashboardExamDuties } from "../services/examDutyService";
-import { getActiveExamPeriod, getDashboardDuties } from "../utils/dashboardExamMode.js";
+import { getAcademicDashboardPhase, getDashboardDuties } from "../utils/dashboardExamMode.js";
 import { addDays, formatClock, formatFriendlyDate, isoFromDate } from "../utils/calendarUtils";
 import { buildUpcomingSchedule, getScheduleTimingLabel } from "../utils/upcomingSchedule";
 import { createRoutineShell } from "../utils/routineConfig";
@@ -28,6 +28,7 @@ export default function TeacherDashboard() {
   const [now, setNow] = useState(() => new Date());
   const [data, setData] = useState(initialData);
   const [refresh, setRefresh] = useState(0);
+  const [markProgress, setMarkProgress] = useState({status:"idle", value:null});
   const [selectedScheduleItem, setSelectedScheduleItem] = useState(null);
   const [scheduleFilter, setScheduleFilter] = useState("all");
   const [schedulePage, setSchedulePage] = useState(0);
@@ -121,16 +122,47 @@ export default function TeacherDashboard() {
     };
   }, [role, token, startDate, refresh]);
 
-  const examPeriod = useMemo(() => getActiveExamPeriod(data.academic.value?.calendar,startDate), [data.academic.value,startDate]);
-  const examMode = Boolean(examPeriod);
+  const calendar = data.academic.value?.calendar;
+  const phase = useMemo(() => getAcademicDashboardPhase(calendar,startDate), [calendar,startDate]);
+  const examPeriod = phase.exam;
+  const examMode = phase.mode === "exam";
+  const teachingMode = phase.mode === "teaching";
+  const closeoutMode = phase.mode === "closeout";
   const calendarPending = data.academic.status === "loading" && !data.academic.value;
+  const progressSemester = String(calendar?.semester || "").match(/\b(Spring|Summer|Fall|Autumn|Winter)\b/i)?.[1] || String(calendar?.semester || "").replace(/\b\d{4}\b/g,"").trim();
+  const progressYear = /^\d{4}$/.test(String(calendar?.academicYear || "")) ? String(calendar.academicYear) : String(calendar?.semester || "").match(/\b\d{4}\b/)?.[0] || "";
+  useEffect(() => {
+    if (role !== "teacher" || !closeoutMode) {
+      setMarkProgress({status:"idle",value:null});
+      return;
+    }
+    let cancelled = false, running = false;
+    const load = async () => {
+      if (running || cancelled) return;
+      running = true;
+      setMarkProgress(prev=>({...prev,status:"loading"}));
+      try {
+        const value = await fetchMarkEntryProgress({semester:progressSemester,year:progressYear});
+        if (!cancelled) setMarkProgress({status:"ready",value});
+      } catch (error) {
+        if (!cancelled) setMarkProgress({status:"error",value:null,message:error?.response?.data?.message});
+      } finally { running = false; }
+    };
+    load();
+    const onReturn = () => { if (!document.hidden) load(); };
+    const timer = setInterval(onReturn,120000);
+    window.addEventListener("focus",onReturn);
+    return () => { cancelled=true; clearInterval(timer); window.removeEventListener("focus",onReturn); };
+  }, [role,token,closeoutMode,progressSemester,progressYear,startDate,refresh]);
+  const marksCourses = markProgress.value?.courses || [];
+  const pendingCourseCount = marksCourses.filter(row=>row.status === "pending" || row.status === "no_assessments" || row.incomplete > 0).length;
   const dutyView = useMemo(() => getDashboardDuties(data.duties.value?.duties,time), [data.duties.value,time.date,time.minutes]);
   const tomorrowDate = isoFromDate(addDays(time.calendarDate,1));
   const courses = Array.isArray(data.courses.value) ? data.courses.value : [];
   const issues = Array.isArray(data.issues.value) ? data.issues.value.filter(c => c.status === "open" || c.status === "in_review") : [];
   const bookings = Array.isArray(data.counselling.value?.bookings) ? data.counselling.value.bookings.filter(b => b.status === "pending") : [];
   const schedule = useMemo(() => buildUpcomingSchedule(data.academic.value?.calendar, data.faculty.value?.events || [], startDate, endDate, { limit: Number.MAX_SAFE_INTEGER }), [data.academic.value, data.faculty.value, startDate, endDate]);
-  const classes = getTodayClassSlots(data.routine.value, now);
+  const classes = teachingMode ? getTodayClassSlots(data.routine.value, now) : [];
   const filtered = schedule.filter(item => scheduleFilter === "all" || item.displayDate === startDate);
   const eventPageSize = viewportHeight <= 690 ? 2 : viewportHeight <= 780 ? 3 : 4;
   const classPageSize = viewportHeight <= 780 ? 2 : 3;
@@ -164,20 +196,26 @@ export default function TeacherDashboard() {
           <h1 className="mt-2 break-words text-xl font-bold tracking-tight text-slate-950 dark:text-white">
             {teacherName}
           </h1>
-          {examPeriod && <ExamPeriodBadge period={examPeriod} />}
+          {examPeriod ? <ExamPeriodBadge period={examPeriod} /> : !teachingMode && <PhaseBadge phase={phase} pending={calendarPending}/>}
         </div>
 
-        {(examMode || dutyView.next || data.duties.status === "error") && (
+        {(examMode || dutyView.next) && (
           <MobileNextDuty source={data.duties} duty={dutyView.next} today={startDate}
             tomorrow={tomorrowDate} onRetry={() => setRefresh(n => n + 1)} />
         )}
         {data.academic.status === "error" && !data.academic.value && (
           <div className="td-mobile-calendar-warning" role="status">
-            Could not check the academic calendar. Attendance remains available.
+            Could not confirm the academic calendar. All tools remain available.
             <button type="button" onClick={() => setRefresh(n => n + 1)}>Retry</button>
           </div>
         )}
 
+        {!teachingMode && !examMode && (
+          <div className="td-mobile-phase">
+            {closeoutMode ? <MarksCloseoutPanel phase={phase} source={markProgress} onRetry={()=>setRefresh(n=>n+1)} compact /> :
+              <NonTeachingPanel phase={phase} pending={calendarPending} compact />}
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <MobileCountCard
             title="Pending Issues"
@@ -195,11 +233,10 @@ export default function TeacherDashboard() {
 
         <div className="grid grid-cols-2 gap-3">
           <MobileActionButton
-            title={calendarPending ? "Checking schedule…" : examMode ? "Exam Duties" : "Attendance"}
-            icon={calendarPending ? <ClockIcon /> : examMode ? <CalendarIcon /> : <CheckIcon />}
-            onClick={() => navigate(examMode ? "/teacher/exam-duties" : "/teacher/attendance")}
+            title={examMode ? "Exam Duties" : closeoutMode ? "Review Marks" : "Attendance"}
+            icon={examMode ? <CalendarIcon /> : closeoutMode ? <SheetIcon /> : <CheckIcon />}
+            onClick={() => navigate(examMode ? "/teacher/exam-duties" : closeoutMode ? "/teacher/courses" : "/teacher/attendance")}
             accent={examMode ? "exam" : "emerald"}
-            disabled={calendarPending}
           />
           <MobileActionButton
             title="Notebook"
@@ -214,12 +251,17 @@ export default function TeacherDashboard() {
             accent="sky"
           />
           <MobileActionButton
-            title="Courses"
-            icon={<BookIcon />}
-            onClick={() => navigate("/teacher/courses")}
+            title={closeoutMode ? "Attendance" : "Courses"}
+            icon={closeoutMode ? <CheckIcon /> : <BookIcon />}
+            onClick={() => navigate(closeoutMode ? "/teacher/attendance" : "/teacher/courses")}
             accent="indigo"
           />
         </div>
+        {!teachingMode && !examMode && <div className="td-mobile-secondary">
+          <Link to="/teacher/exam-duties"><CalendarIcon/> Exam duties <ArrowIcon/></Link>
+          <Link to="/teacher/attendance-sheet"><SheetIcon/> Attendance sheet <ArrowIcon/></Link>
+          <Link to="/teacher/routine"><ClockIcon/> Routine <ArrowIcon/></Link>
+        </div>}
 
         <UpcomingScheduleCard
           items={schedule}
@@ -233,21 +275,21 @@ export default function TeacherDashboard() {
       </section>
 
       <div className="hidden md:block">
-    <div className="teacher-dash td-compact">
+    <div className="teacher-dash td-compact" data-phase={phase.mode}>
       <section className="td-hero td-panel">
         <div className="td-intro">
           <p className="td-greeting">{time.greeting}, <strong>{teacherName}</strong></p>
           <h1>Teacher Dashboard</h1>
           <div className="td-date"><CalendarIcon /> {dateLabel}<span className="td-date-divider"/><ClockIcon /> {liveTime} <span className="td-muted">BST</span></div>
-          {examPeriod && <ExamPeriodBadge period={examPeriod} />}
+          {examPeriod ? <ExamPeriodBadge period={examPeriod}/> : !teachingMode && <PhaseBadge phase={phase} pending={calendarPending}/>}
         </div>
         <div className="td-quick">
           <div className="td-quick-heading"><h2>Quick actions</h2><button className="td-text-link td-refresh" type="button" disabled={loading} onClick={() => setRefresh(n => n + 1)}><RefreshIcon />{loading ? "Updating…" : "Refresh"}</button></div>
           <div className="td-quick-grid">
-            {examMode ? <QuickAction to="/teacher/exam-duties" icon={<CalendarIcon />} primary>Exam Duties</QuickAction> : <QuickAction to="/teacher/attendance" icon={<CheckIcon />} primary>Take Attendance</QuickAction>}
+            {examMode ? <QuickAction to="/teacher/exam-duties" icon={<CalendarIcon />} primary>Exam Duties</QuickAction> : <QuickAction to="/teacher/attendance" icon={<CheckIcon />} primary={teachingMode}>Take Attendance</QuickAction>}
             <QuickAction to="/teacher/attendance-sheet" icon={<SheetIcon />}>Attendance Sheet</QuickAction>
             <QuickAction to="/teacher/notebook" icon={<BookIcon />}>Notebook</QuickAction>
-            <QuickAction to="/teacher/courses" icon={<GridIcon />}>View Courses</QuickAction>
+            <QuickAction to="/teacher/courses" icon={<GridIcon />} primary={!examMode && !teachingMode}>{closeoutMode ? "Review Marks" : "View Courses"}</QuickAction>
             <QuickAction to="/teacher/counselling" icon={<MessageIcon />}>Counselling</QuickAction>
             {examMode ? <QuickAction to="/teacher/attendance" icon={<CheckIcon />}>Take Attendance</QuickAction> : <QuickAction to="/teacher/exam-duties" icon={<CalendarIcon />}>Exam Duties</QuickAction>}
           </div>
@@ -260,6 +302,10 @@ export default function TeacherDashboard() {
         <Metric label="Counselling" value={numberLabel(data.counselling, bookings.length)} hint="Pending requests" to="/teacher/counselling" icon={<MessageIcon />} attention={bookings.length > 0} />
         {examMode ? (
           <Metric label="Today's duties" value={numberLabel(data.duties,dutyView.today.length)} hint="Your assigned exam schedule" to="/teacher/exam-duties" icon={<CalendarIcon />} />
+        ) : closeoutMode ? (
+          <Metric label="Courses to review" value={numberLabel(markProgress,pendingCourseCount)} hint="Missing marks, setup or incomplete entries" to="/teacher/courses" icon={<SheetIcon />} />
+        ) : !teachingMode ? (
+          <Metric label="Academic phase" value={calendarPending ? "…" : phase.mode === "break" ? "Break" : phase.mode === "holiday" ? "Holiday" : phase.mode === "preparation" ? "Leave" : phase.mode === "between" ? "Interterm" : "—"} hint="Routine not presented as active" to="/academic-calendar" icon={<CalendarIcon />} />
         ) : (
           <Metric label="Today's class slots" value={calendarPending ? "…" : data.routine.status === "ready" && !data.routine.value ? "—" : numberLabel(data.routine,classes.length)} hint="From your saved routine" to="/teacher/routine" icon={<CalendarIcon />} />
         )}
@@ -280,6 +326,10 @@ export default function TeacherDashboard() {
           <DesktopDutyPanel source={data.duties} duties={dutyView}
             today={startDate} tomorrow={tomorrowDate} size={classPageSize}
             onRetry={() => setRefresh(n => n + 1)} />
+        ) : closeoutMode ? (
+          <MarksCloseoutPanel phase={phase} source={markProgress} onRetry={()=>setRefresh(n=>n+1)} />
+        ) : !teachingMode ? (
+          <NonTeachingPanel phase={phase} pending={calendarPending} />
         ) : (
         <section className="td-panel td-section td-routine">
           <SectionHeading icon={<ClockIcon />} title="Today's classes" subtitle="Scheduled routine · Bangladesh time" to="/teacher/routine" link="Routine" />
@@ -295,6 +345,75 @@ export default function TeacherDashboard() {
       {selectedScheduleItem && <DashboardCalendarDetailModal item={selectedScheduleItem} onClose={() => setSelectedScheduleItem(null)} />}
     </>
   );
+}
+
+function PhaseBadge({phase,pending}) {
+  return <div className="td-phase-badge" data-phase={phase.mode}><span aria-hidden="true"/><strong>{pending ? "Checking academic calendar" : phase.title}</strong>{phase.holiday && phase.mode !== "holiday" && <small>· Holiday today</small>}</div>;
+}
+
+function NonTeachingPanel({phase,pending,compact=false}) {
+  const next = phase.nextStart;
+  const kind = phase.mode;
+  const title = pending ? "Checking your teaching schedule" : ({
+    break:"Semester break", between:"Between teaching periods", preparation:"Teaching paused", holiday:"University holiday", unknown:"Academic calendar not confirmed"
+  }[kind] || phase.title);
+  const detail = pending ? "Loading the published academic calendar." : ({
+    break:"The official calendar indicates a semester break.",
+    between:"The previous teaching period has ended or the next has not started. The routine will return when the calendar confirms class commencement.",
+    preparation:"The calendar indicates a preparation or non-teaching period before examinations.",
+    holiday:"No classes are shown for this official holiday.",
+    unknown:"Today's classes cannot be confirmed from the current calendar. Your saved routine remains accessible."
+  }[kind] || "");
+  return <section className={`td-lifecycle-panel ${compact ? "td-lifecycle-mobile" : "td-panel td-section"}`} data-phase={kind}>
+    <div className="td-lifecycle-art" aria-hidden="true">
+      <svg width="166" height="110" viewBox="0 0 166 110" fill="none"><circle cx="120" cy="16" r="55" fill="currentColor" opacity=".07"/><circle cx="85" cy="72" r="41" stroke="currentColor" strokeOpacity=".13"/><rect x="52" y="32" width="65" height="57" rx="11" fill="currentColor" opacity=".09"/><rect x="45" y="24" width="65" height="57" rx="11" stroke="currentColor" strokeWidth="1.8"/><path d="M45 40h65M61 19v11m33-11v11" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/><path d="m65 60 8 8 15-15" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/><path d="M126 54v18m-9-9h18" stroke="currentColor" strokeOpacity=".55" strokeWidth="1.6" strokeLinecap="round"/></svg>
+    </div>
+    <div className="td-lifecycle-content"><div className="td-lifecycle-icon"><CalendarIcon/></div>
+      <h2>{title}</h2><p>{detail}</p>
+      {phase.period && !pending && <div className="td-lifecycle-line"><span>Calendar interval</span><strong>{formatFriendlyDate(phase.period.startDate)}{phase.period.startDate !== phase.period.endDate && ` – ${formatFriendlyDate(phase.period.endDate)}`}</strong></div>}
+      {next && <div className="td-lifecycle-line"><span>Next class commencement</span><strong>{formatFriendlyDate(next.startDate,{includeYear:true})}</strong></div>}
+      {phase.nextExam && <div className="td-lifecycle-line"><span>Next exam period</span><strong>{formatFriendlyDate(phase.nextExam.startDate,{includeYear:true})}</strong></div>}
+      <div className="td-lifecycle-links"><Link to="/academic-calendar">Academic calendar <ArrowIcon/></Link><Link to="/teacher/routine">Saved routine <ArrowIcon/></Link></div>
+    </div>
+  </section>;
+}
+
+function MarksCloseoutPanel({phase,source,onRetry,compact=false}) {
+  const rows = source.value?.courses || [];
+  const [expanded,setExpanded] = useState(false);
+  const expected = rows.reduce((n,row)=>n+row.expected,0);
+  const entered = rows.reduce((n,row)=>n+row.entered,0);
+  const pending = rows.reduce((n,row)=>n+row.missing,0);
+  const ordered = [...rows].sort((a,b)=>(b.missing + b.incomplete)-(a.missing+a.incomplete) ||
+    Number(b.status === "no_assessments")-Number(a.status === "no_assessments") || String(a.code).localeCompare(String(b.code)));
+  const ready = source.status === "ready" || Boolean(source.value);
+  return <section className={`td-closeout-panel ${compact?"td-lifecycle-mobile":"td-panel td-section"}`} aria-busy={source.status==="loading"}>
+    <header className="td-closeout-heading"><span className="td-closeout-icon"><SheetIcon/></span><div><h2>Marks & grade review</h2><p>Saved marksheet coverage · {source.value?.scope?.semester ? String(source.value.scope.semester).replace(/^./, c=>c.toUpperCase()) : "active courses"} {source.value?.scope?.year || ""}</p></div><Link to="/teacher/courses" className="td-closeout-link">Courses <ArrowIcon/></Link></header>
+    {(phase.deadline || phase.result) && <div className="td-closeout-deadline">
+      {phase.deadline && <div><small>Upcoming grade deadline</small><strong>{formatFriendlyDate(phase.deadline.endDate,{includeYear:true})}</strong></div>}
+      {phase.result && <div><small>Scheduled result publication</small><strong>{formatFriendlyDate(phase.result.startDate,{includeYear:true})}</strong></div>}
+    </div>}
+    {source.status==="error" ? <div className="td-closeout-empty" role="status"><strong>Progress unavailable</strong><p>{source.message || "Could not retrieve saved marks."}</p><button onClick={onRetry}>Retry</button></div> :
+      !ready ? <div className="td-closeout-empty" role="status"><p>Checking saved marksheets…</p></div> :
+      !rows.length ? <div className="td-closeout-empty"><strong>No matching active courses</strong><p>Open Courses to check the semester and archive settings.</p></div> : <>
+      <div className="td-closeout-overview"><div><small>Saved entries</small><strong>{entered}<span> / {expected}</span></strong></div><div className="td-closeout-remaining"><small>Missing records</small><strong>{pending}</strong></div></div>
+      <div className="td-closeout-progress" role="progressbar" aria-label="Saved marksheet records" aria-valuenow={expected?Math.round(100*entered/expected):0} aria-valuemin={0} aria-valuemax={100}><span style={{width:`${expected ? Math.min(100,100 * entered / expected) : 0}%`}}/></div>
+      <div className="td-closeout-list">{ordered.slice(0,expanded?ordered.length:3).map(row=>{
+        const missing = row.details.filter(detail=>detail.missing > 0).sort((a,b)=>b.missing-a.missing);
+        const status = row.status==="no_students" ? "No students" : row.status==="no_assessments" ? "Configure assessments" :
+          row.missing ? `${row.missing} missing` : row.incomplete ? `${row.incomplete} incomplete` : "Records saved";
+        return <Link className="td-closeout-row" to={`/teacher/courses/${encodeURIComponent(row.id)}?tab=${row.status==="no_assessments"?"assessments":"marks"}`} key={row.id}>
+          <span className="td-closeout-course"><strong>{row.code} <span>· Sec {row.section || "—"}{row.intake ? ` · Intake ${row.intake}` : ""}</span></strong><small>{row.title}</small>
+            {missing.length>0 && <small className="td-closeout-missing">{missing.slice(0,2).map(a=>`${a.name} (${a.missing})`).join(" · ")}{missing.length>2 && ` +${missing.length-2} more`}</small>}
+            {row.incomplete>0 && <small>{row.incomplete} incomplete record{row.incomplete!==1?"s":""} to review</small>}
+          </span>
+          <span className="td-closeout-status" data-status={row.status==="recorded"&&!row.incomplete?"ready":"pending"}>{status}{row.percent!==null && <small>{row.percent}% saved</small>}</span><ArrowIcon/>
+        </Link>;
+      })}</div>
+      {ordered.length>3 && <button type="button" className="td-closeout-more" onClick={()=>setExpanded(v=>!v)}>{expanded?"Show fewer courses":`Show all ${ordered.length} courses`}</button>}
+      <p className="td-closeout-note">Saved zero and absent records count as entered; incomplete records need review. This is portal coverage, not confirmation of external grade submission.</p>
+    </>}
+  </section>;
 }
 
 function ExamPeriodBadge({ period }) {

@@ -42,3 +42,9 @@ export const updateCourseRequest = async (courseId, payload) => {
   const res = await api.put(`/courses/${courseId}`, payload);
   return res.data;
 };
+
+// One read-only request for the teacher's actual saved normal marksheet coverage.
+export const fetchMarkEntryProgress = async ({ semester = "", year = "" } = {}) => {
+  const res = await api.get("/courses/mark-entry-progress", { params: { semester, year } });
+  return res.data;
+};

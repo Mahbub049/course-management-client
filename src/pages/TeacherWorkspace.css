@@ -183,22 +183,23 @@
 }
 
 
-/* Primary course identity stays immediately beneath its title, including on
-   archived courses and mobile cards. Let long multi-section values wrap. */
+/* Compact course table identity. Course name and cohort stay together; no bulky second row. */
 .tw-courses .tw-course-identity {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
-  margin-top: 8px; min-width: 0; text-align: left;
+  display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 6px;
+  min-width: 0; max-width: 100%; color: #64748b; font-size: 11px; font-weight: 500;
+  line-height: 1.45; text-align: left;
 }
-.tw-courses .tw-course-detail {
-  display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 4px 6px;
-  min-width: 0; max-width: 100%; padding: 4px 8px;
-  white-space: normal; overflow-wrap: anywhere; font-size: 12px; line-height: 1.4;
-  background: #f4f6fa; color: #54637a; border: 1px solid #dee5ef; border-radius: 7px;
+.tw-courses .tw-course-detail { display: inline-flex; gap: 3px; align-items: baseline; flex-wrap: wrap; overflow-wrap: anywhere; }
+.tw-courses .tw-course-detail strong { color: #334155; font-weight: 700; }
+.tw-courses .tw-course-meta-separator { color: #8c9bb0; opacity: .8; }
+.dark .tw-courses .tw-course-identity { color: #a4b1c7; }
+.dark .tw-courses .tw-course-detail strong { color: #e1e8f5; }
+.tw-courses .tw-course-mobile .tw-course-identity { display:flex; margin-top: 7px; }
+@media (min-width:768px) {
+  .tw-refined.tw-courses .tw-course-table .tw-course-row td { padding-block: 10px; }
+  .tw-courses .tw-course-title-line { gap: 5px 9px; }
+  .tw-courses .tw-course-title-line .tw-course-identity { border-left: 1px solid var(--tw-line); padding-left: 9px; }
 }
-.tw-courses .tw-course-detail strong { font-weight: 750; color: #172033; }
-.tw-courses .tw-course-detail-section { background: #f0edff; border-color: #ddd5ff; color: #5245a7; }
-.tw-courses .tw-course-detail-section strong { color: #4734aa; }
-.dark .tw-courses .tw-course-detail { background: #172133; border-color: #354256; color: #a7b6cc; }
-.dark .tw-courses .tw-course-detail strong { color: #f0f4ff; }
-.dark .tw-courses .tw-course-detail-section { background: #25203e; border-color: #504575; color: #c9baff; }
-.dark .tw-courses .tw-course-detail-section strong { color: #ddd5ff; }
+@media (min-width:768px) and (max-width:1120px) {
+  .tw-courses .tw-course-title-line .tw-course-identity { border-left:0; padding-left:0; flex-basis:100%; }
+}

@@ -10,6 +10,7 @@ import {
   clearAuthData,
   getAuthItem,
   saveAuthData,
+  setAuthItem,
 } from "../utils/authStorage";
 
 function LoginPage() {
@@ -23,7 +24,13 @@ function LoginPage() {
   const [error, setError] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
 
-  const goToDashboard = (role) => {
+  const goToDashboard = (role, firstLogin = false) => {
+    if (role === "student" && firstLogin) {
+      setAuthItem("marksPortalPasswordSetupRequired", "true");
+      navigate("/set-password", { replace: true });
+      return;
+    }
+    setAuthItem("marksPortalPasswordSetupRequired", null);
     if (role === "teacher") {
       navigate("/teacher/dashboard", { replace: true });
     } else if (role === "student") {
@@ -63,7 +70,7 @@ function LoginPage() {
         const profile = await validateSessionRequest();
         if (cancelled) return;
 
-        goToDashboard(profile?.role || storedRole);
+        goToDashboard(profile?.role || storedRole, profile?.firstLogin === true);
       } catch (err) {
         console.error("Stored session validation failed", err);
         clearAuthData();
@@ -104,7 +111,7 @@ function LoginPage() {
 
       saveAuthData(data, rememberMe);
 
-      goToDashboard(data.role);
+      goToDashboard(data.role, data.firstLogin === true);
     } catch (err) {
       console.error(err);
 
@@ -305,16 +312,9 @@ function LoginPage() {
                     )}
                   </button>
 
-                  {/* <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs leading-6 text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300">
-                    <span className="font-semibold text-slate-800 dark:text-slate-100">
-                      First-time login:
-                    </span>{" "}
-                    students should use the temporary username and password
-                    provided by the teacher. After logging in, change your
-                    password from the{" "}
-                    <span className="font-semibold">Change Password</span>{" "}
-                    page.
-                  </div> */}
+                  <p className="rounded-xl border border-violet-100 bg-violet-50/60 px-3.5 py-2.5 text-xs leading-relaxed text-slate-600 dark:border-violet-500/20 dark:bg-violet-500/5 dark:text-slate-300">
+                    <strong className="text-violet-700 dark:text-violet-300">New students:</strong> use your roll number as username and initial password. You will be asked to set your personal password.
+                  </p>
                 </form>
 
                 <p className="mt-4 text-center text-[11px] leading-5 text-slate-400 dark:text-slate-500 sm:mt-6 sm:text-[14px]">

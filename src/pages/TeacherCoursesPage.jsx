@@ -1051,7 +1051,7 @@ function DesktopCourseRow({
   const { badgeClass, label } = getCourseTypeMeta(course.courseType);
 
   return (
-    <tr className="transition hover:bg-slate-50 dark:hover:bg-slate-900/60">
+    <tr className="tw-course-row transition hover:bg-slate-50 dark:hover:bg-slate-900/60">
       <td className="whitespace-nowrap px-4 py-4 font-semibold text-slate-900 dark:text-slate-100">
         {course.code}
       </td>
@@ -1063,7 +1063,7 @@ function DesktopCourseRow({
           className="block w-full min-w-0 text-left"
           title="Open course"
         >
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="tw-course-title-line flex min-w-0 items-center gap-2">
             <span className="min-w-0 break-words text-[15px] font-semibold leading-snug text-slate-900 transition hover:text-primary-700 dark:text-slate-100 dark:hover:text-primary-300">
               {course.title}
             </span>
@@ -1072,8 +1072,8 @@ function DesktopCourseRow({
             >
               {label}
             </span>
+            <CourseIdentity course={course} />
           </div>
-          <CourseIdentity course={course} />
         </button>
       </td>
 
@@ -1169,7 +1169,7 @@ function MobileCourseCard({
   const { badgeClass, label } = getCourseTypeMeta(course.courseType);
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900/70">
+    <div className="tw-course-mobile rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm dark:border-slate-800 dark:bg-slate-900/70">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
@@ -1278,26 +1278,18 @@ function StatCard({ label, value }) {
   );
 }
 
-// Keep section and intake attached to the course title on every viewport.
+// Compact cohort identity: one quiet, readable line without stacked badges.
 function CourseIdentity({ course, showTerm = false }) {
-  const value = (input) => input === null || input === undefined || input === "" ? "—" : String(input);
+  const value = input => input === null || input === undefined || input === "" ? "—" : String(input);
   return (
-    <span className="tw-course-identity">
-      <span className="tw-course-detail tw-course-detail-section">
-        <span>Section</span><strong>{value(course.section)}</strong>
-      </span>
-      <span className="tw-course-detail">
-        <span>Intake</span><strong>{value(course.intake)}</strong>
-      </span>
-      {showTerm && (
-        <span className="tw-course-detail">
-          <span>Term</span><strong>{value(course.semester)} {value(course.year)}</strong>
-        </span>
-      )}
+    <span className="tw-course-identity" aria-label={`Section ${value(course.section)}, intake ${value(course.intake)}`}>
+      <span className="tw-course-detail"><span>Sec</span><strong>{value(course.section)}</strong></span>
+      <span className="tw-course-meta-separator" aria-hidden="true">·</span>
+      <span className="tw-course-detail"><span>Intake</span><strong>{value(course.intake)}</strong></span>
+      {showTerm && <><span className="tw-course-meta-separator" aria-hidden="true">·</span><span className="tw-course-detail"><strong>{value(course.semester)} {value(course.year)}</strong></span></>}
     </span>
   );
 }
-
 function ActionButton({ children, className = "", ...props }) {
   return (
     <button
